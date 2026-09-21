@@ -1,0 +1,5 @@
+{
+  "appHost": {
+    "path": "VideoGameLibrary.AppHost/VideoGameLibrary.AppHost.csproj"
+  }
+}

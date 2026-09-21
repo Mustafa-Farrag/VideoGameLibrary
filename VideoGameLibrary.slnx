@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="VideoGameLibrary.ApiService/VideoGameLibrary.ApiService.csproj" />
+  <Project Path="VideoGameLibrary.AppHost/VideoGameLibrary.AppHost.csproj" />
+  <Project Path="VideoGameLibrary.ServiceDefaults/VideoGameLibrary.ServiceDefaults.csproj" />
+  <Project Path="VideoGameLibrary.Shared/VideoGameLibrary.Shared.csproj" Id="1ba222b2-a114-47fb-9953-e7268f30c25a" />
+  <Project Path="VideoGameLibrary.Web/VideoGameLibrary.Web.csproj" />
+</Solution>

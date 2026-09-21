@@ -1,0 +1,151 @@
+@page "/videogames"
+@using Microsoft.AspNetCore.Components.QuickGrid
+@using VideoGameLibrary.Shared
+@using VideoGameLibrary.Web.Services
+@attribute [StreamRendering(true)]
+@attribute [OutputCache(Duration = 5)]
+@rendermode InteractiveServer
+
+@inject VideoGameApiClient videoGameApi
+
+<PageTitle>Video Games</PageTitle>
+
+<h1>All Video Games</h1>
+
+<div class="row g-2 mb-3 align-items-center">
+    <!-- Search Bar -->
+    <div class="col-md-4">
+        <input type="text" class="form-control" placeholder="Search by name..." @bind="queryParams.SearchTerm" @bind:event="oninput" @onkeyup="HandleSearch" />
+    </div>
+
+    <!-- Sort Field -->
+    <div class="col-md-3">
+        <select class="form-select" @onchange="OnSortChanged">
+            <option value="id">Default Sort</option>
+            <option value="name">Sort by Name</option>
+            <option value="score">Sort by Rating</option>
+            <option value="date">Sort by Release Date</option>
+        </select>
+    </div>
+
+    <!-- Sort Direction (Asc / Desc) -->
+    <div class="col-md-3">
+        <select class="form-select" @onchange="OnSortDirectionChanged">
+            <option value="true">Descending</option>
+            <option value="false">Ascending</option>
+        </select>
+    </div>
+
+    <!-- Page Size (10, 20, 50) -->
+    <div class="col-md-2">
+        <select class="form-select" @onchange="OnPageSizeChanged">
+            <option value="10">10 per page</option>
+            <option value="20">20 per page</option>
+            <option value="50">50 per page</option>
+        </select>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <p><em>Loading games...</em></p>
+}
+else if (pagedResult != null)
+{
+    <QuickGrid Items="@pagedResult.Items.AsQueryable()">
+        <PropertyColumn Property="@(g => g.Id)" Title="ID" />
+        <PropertyColumn Property="@(g => g.Title)" Title="Title" />
+        <PropertyColumn Property="@(g => g.Publisher)" Title="Publisher" />
+        <PropertyColumn Property="@(g => g.Developer)" Title="Developer" />
+        <PropertyColumn Property="@(g => g.ReleaseDate)" Title="Release Date" Format="yyyy-MM-dd" />
+        <PropertyColumn Property="@(g => g.MetacriticScore)" Title="Metacritic" />
+        <TemplateColumn Title="Platforms">
+            @string.Join(", ", context.Platforms)
+        </TemplateColumn>
+        <TemplateColumn Title="Genres">
+            @string.Join(", ", context.Genres)
+        </TemplateColumn>
+    </QuickGrid>
+
+    <div class="d-flex justify-content-between align-items-center mt-3">
+        <button class="btn btn-secondary" disabled="@(queryParams.PageNumber <= 1)" @onclick="PreviousPage">Previous</button>
+        <span>Page @queryParams.PageNumber of @TotalPages (@pagedResult.TotalCount total items)</span>
+        <button class="btn btn-secondary" disabled="@(queryParams.PageNumber >= TotalPages)" @onclick="NextPage">Next</button>
+    </div>
+}
+
+@code {
+    private PagedResult<VideoGameDto>? pagedResult;
+    private GameQueryParameters queryParams = new() { PageSize = 10, SortDescending = true };
+    private bool isLoading = true;
+
+    private int TotalPages => pagedResult == null || pagedResult.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling((double)pagedResult.TotalCount / queryParams.PageSize);
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        pagedResult = await videoGameApi.GetVideoGamesAsync(queryParams);
+        isLoading = false;
+    }
+
+    private async Task HandleSearch(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OnSortChanged(ChangeEventArgs e)
+    {
+        queryParams.SortBy = e.Value?.ToString();
+        queryParams.PageNumber = 1;
+        await LoadDataAsync();
+    }
+
+    private async Task OnSortDirectionChanged(ChangeEventArgs e)
+    {
+        if (bool.TryParse(e.Value?.ToString(), out bool isDescending))
+        {
+            queryParams.SortDescending = isDescending;
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int newSize))
+        {
+            queryParams.PageSize = newSize;
+            queryParams.PageNumber = 1; // Reset to page 1 to prevent out-of-bounds page numbers
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task NextPage()
+    {
+        if (queryParams.PageNumber < TotalPages)
+        {
+            queryParams.PageNumber++;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task PreviousPage()
+    {
+        if (queryParams.PageNumber > 1)
+        {
+            queryParams.PageNumber--;
+            await LoadDataAsync();
+        }
+    }
+}
