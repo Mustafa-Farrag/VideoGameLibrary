@@ -1,10 +1,20 @@
 ﻿using System.Net.Http.Headers;
+using System.Text;
 using VideoGameLibrary.ApiService.Services.Igdb;
+using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.ApiService.Services.IGDB;
 
 public class IgdbClientService
 {
+    // NOTE: real-world wrapper libraries combine `search` and `sort` in the same
+    // Apicalypse query successfully, so both are sent together here.
+    private const string GameFields =
+        "id, name, summary, rating, first_release_date, " +
+        "genres.id, genres.name, platforms.id, platforms.name, " +
+        "involved_companies.company.id, involved_companies.company.name, " +
+        "involved_companies.developer, involved_companies.publisher";
+
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _config;
     private readonly ILogger<IgdbClientService> _logger;
@@ -46,16 +56,59 @@ public class IgdbClientService
         _logger.LogInformation("Successfully refreshed IGDB OAuth Access Token.");
     }
 
-    public async Task<List<IgdbGameDto>> GetTopRatedGamesAsync(int limit = 20, CancellationToken ct = default)
+    // Games are always fetched live - there's no local Games table anymore.
+    // Returns the requested page plus the total match count (from /games/count)
+    // so the caller can build a PagedResult without a second round trip elsewhere.
+    public async Task<(List<IgdbGameDto> Games, int TotalCount)> SearchGamesAsync(
+        GameQueryParameters query, CancellationToken ct = default)
     {
         await EnsureAuthenticatedAsync(ct);
 
+        var games = await PostGamesQueryAsync(BuildGamesQueryBody(query), ct);
+        var totalCount = await PostGamesCountAsync(BuildGamesCountBody(query), ct);
+
+        return (games, totalCount);
+    }
+
+    private static string BuildGamesQueryBody(GameQueryParameters query)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"fields {GameFields}; ");
+
+        if (!string.IsNullOrWhiteSpace(query.SearchTerm))
+        {
+            sb.Append($"search \"{EscapeApicalypse(query.SearchTerm)}\"; ");
+        }
+
+        var sortField = query.SortBy?.ToLowerInvariant() switch
+        {
+            "score" => "rating",
+            "date" => "first_release_date",
+            "name" => "name",
+            _ => "first_release_date"
+        };
+        sb.Append($"sort {sortField} {(query.SortDescending ? "desc" : "asc")}; ");
+
+        var offset = (query.PageNumber - 1) * query.PageSize;
+        sb.Append($"limit {query.PageSize}; offset {offset};");
+
+        return sb.ToString();
+    }
+
+    private static string BuildGamesCountBody(GameQueryParameters query) =>
+        string.IsNullOrWhiteSpace(query.SearchTerm)
+            ? string.Empty
+            : $"search \"{EscapeApicalypse(query.SearchTerm)}\";";
+
+    private static string EscapeApicalypse(string value) => value.Replace("\"", "\\\"");
+
+    private async Task<List<IgdbGameDto>> PostGamesQueryAsync(string body, CancellationToken ct)
+    {
         var clientId = _config["IGDB:ClientId"];
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games");
         request.Headers.Add("Client-ID", clientId);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
-
-        request.Content = new StringContent($"fields name, summary, rating, first_release_date, genres.name, platforms.name; where total_rating_count > 100; sort total_rating desc; limit {limit};");
+        request.Content = new StringContent(body);
 
         var response = await _httpClient.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
@@ -63,21 +116,19 @@ public class IgdbClientService
         return await response.Content.ReadFromJsonAsync<List<IgdbGameDto>>(cancellationToken: ct) ?? [];
     }
 
-    public async Task<List<IgdbGameDto>> SearchGamesAsync(string title, int limit = 10, CancellationToken ct = default)
+    private async Task<int> PostGamesCountAsync(string body, CancellationToken ct)
     {
-        await EnsureAuthenticatedAsync(ct);
-
         var clientId = _config["IGDB:ClientId"];
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games");
+        using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games/count");
         request.Headers.Add("Client-ID", clientId);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
-
-        request.Content = new StringContent($"search \"{title}\"; fields name, summary, rating, first_release_date, genres.name, platforms.name; limit {limit};");
+        request.Content = new StringContent(body);
 
         var response = await _httpClient.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();
 
-        return await response.Content.ReadFromJsonAsync<List<IgdbGameDto>>(cancellationToken: ct) ?? [];
+        var result = await response.Content.ReadFromJsonAsync<IgdbCountResponseDto>(cancellationToken: ct);
+        return result?.Count ?? 0;
     }
 
     private async Task<List<IgdbLookupDto>> FetchIgdbLookupsAsync(string endpoint, CancellationToken ct)
@@ -90,7 +141,7 @@ public class IgdbClientService
         request.Headers.Add("Client-ID", clientId);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
 
-        request.Content = new StringContent("fields name; limit 500; sort name asc;");
+        request.Content = new StringContent("fields id, name; limit 500; sort name asc;");
 
         var response = await _httpClient.SendAsync(request, ct);
         response.EnsureSuccessStatusCode();

@@ -1,11 +1,14 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace VideoGameLibrary.Shared;
 
 public class Genre
 {
+    // This is IGDB's own id, supplied by the app - not a SQL Server IDENTITY column.
     [Key]
-    public required string Name { get; set; }
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
+    public long IgdbId { get; set; }
 
-    public ICollection<VideoGame> VideoGames { get; set; } = [];
+    public required string Name { get; set; }
 }

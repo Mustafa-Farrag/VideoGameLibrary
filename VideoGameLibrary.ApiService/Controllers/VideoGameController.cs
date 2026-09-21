@@ -2,6 +2,7 @@
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 using VideoGameLibrary.ApiService.Data;
+using VideoGameLibrary.ApiService.Services.Igdb;
 using VideoGameLibrary.ApiService.Services.IGDB;
 using VideoGameLibrary.Shared;
 
@@ -13,72 +14,41 @@ public class VideoGameController : ControllerBase
 {
     private readonly VideoGamesLibraryContext _context;
     private readonly IgdbClientService _igdbClient;
+    private readonly ILogger<VideoGameController> _logger;
 
-    public VideoGameController(VideoGamesLibraryContext context, IgdbClientService igdbClient)
+    public VideoGameController(
+        VideoGamesLibraryContext context,
+        IgdbClientService igdbClient,
+        ILogger<VideoGameController> logger)
     {
         _context = context;
         _igdbClient = igdbClient;
+        _logger = logger;
     }
 
     [HttpGet]
-    // Automatically caches HTTP 200 responses in Redis for 5 minutes.
-    // VaryByQueryKeys = ["*"] ensures every unique search/page combination gets its own cached response.
+    // Response itself is still safe to cache - this endpoint no longer writes game
+    // data anywhere. The lookup upsert below is a separate, idempotent side effect.
     [OutputCache(Duration = 300, VaryByQueryKeys = new[] { "*" })]
     public async Task<ActionResult<PagedResult<VideoGameDto>>> GetVideoGames(
         [FromQuery] GameQueryParameters query,
         CancellationToken cancellationToken = default)
     {
-        // STEP 1: Query Local DB
-        var dbQuery = _context.VideoGames
-            .Include(g => g.Genres)
-            .Include(g => g.Platforms)
-            .AsNoTracking()
-            .AsQueryable();
+        var (rawGames, totalCount) = await _igdbClient.SearchGamesAsync(query, cancellationToken);
 
-        if (!string.IsNullOrWhiteSpace(query.SearchTerm))
+        // Best-effort local cache of genres/platforms/companies seen in this result set.
+        // Never blocks the response - if IGDB is reachable but the DB write fails,
+        // the caller still gets their results.
+        try
         {
-            dbQuery = dbQuery.Where(g => g.Title.Contains(query.SearchTerm));
+            await UpsertLookupsAsync(rawGames, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to upsert IGDB lookup data.");
         }
 
-        var totalCount = await dbQuery.CountAsync(cancellationToken);
-
-        // STEP 2: Fallback to IGDB if Local DB has 0 results for a search term
-        if (totalCount == 0 && !string.IsNullOrWhiteSpace(query.SearchTerm))
-        {
-            await FetchAndImportFromIgdbAsync(query.SearchTerm, cancellationToken);
-
-            // Re-query DB after IGDB import
-            dbQuery = _context.VideoGames
-                .Include(g => g.Genres)
-                .Include(g => g.Platforms)
-                .AsNoTracking()
-                .Where(g => g.Title.Contains(query.SearchTerm));
-
-            totalCount = await dbQuery.CountAsync(cancellationToken);
-        }
-
-        // STEP 3: Apply Sorting
-        dbQuery = query.SortBy?.ToLower() switch
-        {
-            "score" => query.SortDescending
-                ? dbQuery.OrderByDescending(g => g.MetacriticScore)
-                : dbQuery.OrderBy(g => g.MetacriticScore),
-            "date" => query.SortDescending
-                ? dbQuery.OrderByDescending(g => g.ReleaseDate)
-                : dbQuery.OrderBy(g => g.ReleaseDate),
-            "name" => query.SortDescending
-                ? dbQuery.OrderByDescending(g => g.Title)
-                : dbQuery.OrderBy(g => g.Title),
-            _ => dbQuery.OrderByDescending(g => g.Id)
-        };
-
-        // STEP 4: Apply Pagination
-        var games = await dbQuery
-            .Skip((query.PageNumber - 1) * query.PageSize)
-            .Take(query.PageSize)
-            .ToListAsync(cancellationToken);
-
-        var dtos = games.Select(g => new VideoGameDto(g)).ToList();
+        var dtos = rawGames.Select(MapToDto).ToList();
 
         return Ok(new PagedResult<VideoGameDto>
         {
@@ -89,44 +59,100 @@ public class VideoGameController : ControllerBase
         });
     }
 
-    private async Task FetchAndImportFromIgdbAsync(string title, CancellationToken ct)
+    private static VideoGameDto MapToDto(IgdbGameDto raw)
     {
-        var externalGames = await _igdbClient.SearchGamesAsync(title, limit: 10, ct);
-        if (externalGames.Count == 0) return;
+        var publisher = raw.InvolvedCompanies?.FirstOrDefault(c => c.Publisher)?.Company?.Name;
+        var developer = raw.InvolvedCompanies?.FirstOrDefault(c => c.Developer)?.Company?.Name;
 
-        var dbGenres = await _context.Genres.ToListAsync(ct);
-        var dbPlatforms = await _context.Platforms.ToListAsync(ct);
+        DateOnly? releaseDate = raw.FirstReleaseDate.HasValue
+            ? DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(raw.FirstReleaseDate.Value).UtcDateTime)
+            : null;
 
-        foreach (var rawGame in externalGames)
+        return new VideoGameDto
         {
-            if (await _context.VideoGames.AnyAsync(g => g.Title == rawGame.Name, ct))
-                continue;
+            Id = raw.Id,
+            Title = raw.Name,
+            Summary = raw.Summary ?? "No summary available",
+            Publisher = publisher ?? "Unknown",
+            Developer = developer ?? "Unknown",
+            ReleaseDate = releaseDate,
+            MetacriticScore = raw.Rating.HasValue ? (int)Math.Round(raw.Rating.Value) : null,
+            Genres = raw.Genres?.Select(g => g.Name).ToList() ?? [],
+            Platforms = raw.Platforms?.Select(p => p.Name).ToList() ?? []
+        };
+    }
 
-            var matchedGenres = dbGenres
-                .Where(g => rawGame.Genres?.Any(ig => ig.Name == g.Name) ?? false)
-                .ToList();
+    private async Task UpsertLookupsAsync(List<IgdbGameDto> rawGames, CancellationToken ct)
+    {
+        var genreIds = rawGames.SelectMany(g => g.Genres ?? []).Select(g => g.Id).Distinct().ToList();
+        var platformIds = rawGames.SelectMany(g => g.Platforms ?? []).Select(p => p.Id).Distinct().ToList();
+        var companies = rawGames
+            .SelectMany(g => g.InvolvedCompanies ?? [])
+            .Where(c => c.Company is not null)
+            .DistinctBy(c => c.Company!.Id)
+            .ToList();
 
-            var matchedPlatforms = dbPlatforms
-                .Where(p => rawGame.Platforms?.Any(ip => ip.Name == p.Name) ?? false)
-                .ToList();
+        var existingGenreIds = await _context.Genres
+            .Where(g => genreIds.Contains(g.IgdbId))
+            .Select(g => g.IgdbId)
+            .ToHashSetAsync(ct);
 
-            DateOnly? releaseDate = rawGame.FirstReleaseDate.HasValue
-                ? DateOnly.FromDateTime(DateTimeOffset.FromUnixTimeSeconds(rawGame.FirstReleaseDate.Value).UtcDateTime)
-                : null;
-
-            _context.VideoGames.Add(new VideoGame
+        foreach (var g in rawGames.SelectMany(rg => rg.Genres ?? []).DistinctBy(g => g.Id))
+        {
+            if (existingGenreIds.Add(g.Id) && !string.IsNullOrWhiteSpace(g.Name))
             {
-                Title = rawGame.Name,
-                Summary = rawGame.Summary ?? "No summary available",
-                Publisher = "Unknown",
-                Developer = "Unknown",
-                ReleaseDate = releaseDate,
-                MetacriticScore = rawGame.Rating.HasValue ? (byte) Math.Round(rawGame.Rating.Value) : null,
-                Genres = matchedGenres,
-                Platforms = matchedPlatforms
-            });
+                _context.Genres.Add(new Genre { IgdbId = g.Id, Name = g.Name });
+            }
         }
 
-        await _context.SaveChangesAsync(ct);
+        var existingPlatformIds = await _context.Platforms
+            .Where(p => platformIds.Contains(p.IgdbId))
+            .Select(p => p.IgdbId)
+            .ToHashSetAsync(ct);
+
+        foreach (var p in rawGames.SelectMany(rg => rg.Platforms ?? []).DistinctBy(p => p.Id))
+        {
+            if (existingPlatformIds.Add(p.Id) && !string.IsNullOrWhiteSpace(p.Name))
+            {
+                _context.Platforms.Add(new Platform { IgdbId = p.Id, Name = p.Name });
+            }
+        }
+
+        var companyIds = companies.Select(c => c.Company!.Id).ToList();
+
+        var existingPublisherIds = await _context.Publishers
+            .Where(p => companyIds.Contains(p.IgdbId))
+            .Select(p => p.IgdbId)
+            .ToHashSetAsync(ct);
+
+        var existingDeveloperIds = await _context.Developers
+            .Where(d => companyIds.Contains(d.IgdbId))
+            .Select(d => d.IgdbId)
+            .ToHashSetAsync(ct);
+
+        foreach (var c in companies)
+        {
+            if (string.IsNullOrWhiteSpace(c.Company!.Name)) continue;
+
+            if (c.Publisher && existingPublisherIds.Add(c.Company.Id))
+            {
+                _context.Publishers.Add(new Publisher { IgdbId = c.Company.Id, Name = c.Company.Name });
+            }
+
+            if (c.Developer && existingDeveloperIds.Add(c.Company.Id))
+            {
+                _context.Developers.Add(new Developer { IgdbId = c.Company.Id, Name = c.Company.Name });
+            }
+        }
+
+        try
+        {
+            await _context.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException)
+        {
+            // A concurrent request inserted the same lookup row(s) first (unique index
+            // collision on Name/IgdbId) - the data's there either way, safe to ignore.
+        }
     }
 }

@@ -1,0 +1,13 @@
+﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
+
+namespace VideoGameLibrary.Shared;
+
+public class Developer
+{
+    [Key]
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
+    public long IgdbId { get; set; }
+
+    public required string Name { get; set; }
+}

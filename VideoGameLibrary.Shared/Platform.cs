@@ -1,11 +1,13 @@
 ﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace VideoGameLibrary.Shared;
 
 public class Platform
 {
     [Key]
-    public required string Name { get; set; }
+    [DatabaseGenerated(DatabaseGeneratedOption.None)]
+    public long IgdbId { get; set; }
 
-    public ICollection<VideoGame> VideoGames { get; set; } = [];
+    public required string Name { get; set; }
 }
