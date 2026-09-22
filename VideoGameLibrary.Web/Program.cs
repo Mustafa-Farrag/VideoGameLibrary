@@ -40,4 +40,12 @@ app.MapRazorComponents<App>()
 
 app.MapDefaultEndpoints();
 
+app.MapGet("/covers/{imageId}", async (string imageId, VideoGameApiClient client, CancellationToken ct) =>
+{
+    var cover = await client.GetCoverAsync(imageId, ct);
+    return cover.HasValue
+        ? Results.File(cover.Value.Data, cover.Value.ContentType)
+        : Results.NotFound();
+});
+
 app.Run();

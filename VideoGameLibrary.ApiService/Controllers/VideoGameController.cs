@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 using VideoGameLibrary.ApiService.Data;
@@ -59,6 +59,37 @@ public class VideoGameController : ControllerBase
         });
     }
 
+    [HttpGet("cover/{imageId}")]
+    [OutputCache(Duration = 86400)] // cover art for a given image_id never changes
+    public async Task<IActionResult> GetCoverImage(string imageId, CancellationToken cancellationToken)
+    {
+        var cached = await _context.CoverImages.FindAsync([imageId], cancellationToken);
+        if (cached is not null)
+        {
+            return File(cached.Data, cached.ContentType);
+        }
+
+        var coverResult = await _igdbClient.GetCoverImageAsync(imageId, cancellationToken);
+        if (coverResult is null)
+        {
+            return NotFound();
+        }
+
+        var (bytes, contentType) = coverResult.Value;
+
+        try
+        {
+            _context.CoverImages.Add(new CoverImage { ImageId = imageId, Data = bytes, ContentType = contentType });
+            await _context.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException)
+        {
+            // A concurrent request cached the same image_id first - fine, we still have the bytes.
+        }
+
+        return File(bytes, contentType);
+    }
+
     private static VideoGameDto MapToDto(IgdbGameDto raw)
     {
         var publisher = raw.InvolvedCompanies?.FirstOrDefault(c => c.Publisher)?.Company?.Name;
@@ -72,6 +103,7 @@ public class VideoGameController : ControllerBase
         {
             Id = raw.Id,
             Title = raw.Name,
+            CoverImageId = raw.Cover?.ImageId,
             Summary = raw.Summary ?? "No summary available",
             Publisher = publisher ?? "Unknown",
             Developer = developer ?? "Unknown",

@@ -1,0 +1,233 @@
+@page "/enhancedvideogames"
+@using VideoGameLibrary.Shared
+@using VideoGameLibrary.Web.Services
+@attribute [StreamRendering(true)]
+@attribute [OutputCache(Duration = 5)]
+@rendermode InteractiveServer
+
+@inject VideoGameApiClient videoGameApi
+
+<PageTitle>Video Games</PageTitle>
+
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h1 class="mb-0">All Video Games</h1>
+</div>
+
+<div class="row g-3 mb-4 align-items-center">
+    <!-- Search Bar -->
+    <div class="col-12 col-md-4">
+        <input type="text" class="form-control" placeholder="Search by name..." @bind="queryParams.SearchTerm" @bind:event="oninput" @onkeyup="HandleSearch" />
+    </div>
+
+    <!-- Sort Field -->
+    <div class="col-6 col-md-3">
+        <select class="form-select" @onchange="OnSortChanged">
+            <option value="id">Default Sort</option>
+            <option value="name">Sort by Name</option>
+            <option value="score">Sort by Rating</option>
+            <option value="date">Sort by Release Date</option>
+        </select>
+    </div>
+
+    <!-- Sort Direction (Asc / Desc) -->
+    <div class="col-6 col-md-3">
+        <select class="form-select" @onchange="OnSortDirectionChanged">
+            <option value="true">Descending</option>
+            <option value="false">Ascending</option>
+        </select>
+    </div>
+
+    <!-- Page Size (10, 20, 50) -->
+    <div class="col-12 col-md-2">
+        <select class="form-select" @onchange="OnPageSizeChanged">
+            <option value="10">10 per page</option>
+            <option value="20">20 per page</option>
+            <option value="50">50 per page</option>
+        </select>
+    </div>
+</div>
+
+@if (isLoading)
+{
+    <div class="d-flex justify-content-center align-items-center py-5">
+        <div class="spinner-border text-primary me-2" role="status"></div>
+        <span class="fs-5 text-muted">Loading games...</span>
+    </div>
+}
+else if (pagedResult != null && pagedResult.Items.Any())
+{
+    <div class="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 row-cols-xl-5 g-4 mb-4">
+        @foreach (var game in pagedResult.Items)
+        {
+            <div class="col">
+                <div class="card h-100 game-card shadow-sm border-0 overflow-hidden">
+                    <div class="position-relative game-cover-container bg-dark text-center">
+                        @if (!string.IsNullOrWhiteSpace(game.CoverImageId))
+                        {
+                            <img src="/covers/@game.CoverImageId" class="card-img-top game-cover-img" alt="@game.Title cover" loading="lazy" />
+                        }
+                        else
+                        {
+                            <div class="game-cover-placeholder d-flex flex-column align-items-center justify-content-center h-100 p-3">
+                                <svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" fill="currentColor" class="bi bi-controller opacity-50 mb-2" viewBox="0 0 16 16">
+                                    <path d="M11.5 6.001a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m-6 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/>
+                                    <path d="M2.4 3.32a.5.5 0 0 0-.76.634l.2.3A9 9 0 0 0 0 9.77a.5.5 0 0 0 .866.5.5.5 0 0 1 .533-.356A10 10 0 0 1 10.4 1.83a.5.5 0 0 0-.256-.966 11 11 0 0 0-9.744 2.456z"/>
+                                    <path d="M11.182.008C9.574-.012 7.967.067 6.368.243a12 12 0 0 0-5.32 1.947.5.5 0 0 0 .524.853c1.554-.954 3.267-1.57 5.045-1.828 1.488-.216 2.993-.24 4.492-.072a10.9 10.9 0 0 1 4.26 1.442.5.5 0 0 0 .524-.853A11.9 11.9 0 0 0 11.182.008"/>
+                                    <path d="M4.104 2.76A10.9 10.9 0 0 0 0 9.77a.5.5 0 0 0 .866.5.5.5 0 0 1 .533-.356A10 10 0 0 1 10.4 1.83a.5.5 0 0 0-.256-.966 11 11 0 0 0-6.04 1.896"/>
+                                    <path d="M1.5 9A6.5 6.5 0 1 0 8 2.5 6.507 6.507 0 0 0 1.5 9m5.25-3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0M4.5 9a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0m3 3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0m3-3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0"/>
+                                </svg>
+                                <span class="small text-muted fw-semibold">No Cover Art</span>
+                            </div>
+                        }
+
+                        <!-- Rating Badge Overlay -->
+                        <div class="position-absolute top-0 end-0 m-2">
+                            <span class="badge rounded-pill @GetRatingBadgeClass(game.MetacriticScore) px-2 py-1 shadow-sm fs-6">
+                                @(game.MetacriticScore.HasValue ? game.MetacriticScore.Value.ToString() : "N/A")
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="card-body d-flex flex-column justify-content-between p-3">
+                        <h6 class="card-title fw-bold text-truncate mb-2" title="@game.Title">@game.Title</h6>
+                        <div class="d-flex justify-content-between align-items-center mt-auto text-muted small">
+                            <span>@(game.ReleaseDate?.ToString("MMM d, yyyy") ?? "N/A")</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        }
+    </div>
+
+    <!-- Pagination Controls -->
+    <div class="d-flex justify-content-between align-items-center mt-3 pt-3 border-top">
+        <button class="btn btn-outline-secondary px-4" disabled="@(queryParams.PageNumber <= 1)" @onclick="PreviousPage">
+            &laquo; Previous
+        </button>
+        <span class="fw-semibold text-muted">
+            Page @queryParams.PageNumber of @TotalPages <span class="d-none d-sm-inline">(@pagedResult.TotalCount total items)</span>
+        </span>
+        <button class="btn btn-outline-secondary px-4" disabled="@(queryParams.PageNumber >= TotalPages)" @onclick="NextPage">
+            Next &raquo;
+        </button>
+    </div>
+}
+else
+{
+    <div class="alert alert-info text-center my-4" role="alert">
+        No video games found. Try adjusting your search criteria.
+    </div>
+}
+
+<style>
+    .game-card {
+        transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
+        border-radius: 0.75rem;
+    }
+    .game-card:hover {
+        transform: translateY(-4px);
+        box-shadow: 0 0.75rem 1.5rem rgba(0, 0, 0, 0.125) !important;
+    }
+    .game-cover-container {
+        aspect-ratio: 3 / 4;
+        width: 100%;
+        overflow: hidden;
+        background: radial-gradient(circle at center, #2c3e50 0%, #1a252f 100%);
+    }
+    .game-cover-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform 0.3s ease;
+    }
+    .game-card:hover .game-cover-img {
+        transform: scale(1.04);
+    }
+    .game-cover-placeholder {
+        color: #95a5a6;
+    }
+</style>
+
+@code {
+    private PagedResult<VideoGameDto>? pagedResult;
+    private GameQueryParameters queryParams = new() { PageSize = 10, SortDescending = true };
+    private bool isLoading = true;
+
+    private int TotalPages => pagedResult == null || pagedResult.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling((double)pagedResult.TotalCount / queryParams.PageSize);
+
+    private static string GetRatingBadgeClass(int? score) => score switch
+    {
+        >= 75 => "bg-success text-white",
+        >= 50 => "bg-warning text-dark",
+        > 0 => "bg-danger text-white",
+        _ => "bg-secondary text-white"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadDataAsync();
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        pagedResult = await videoGameApi.GetVideoGamesAsync(queryParams);
+        isLoading = false;
+    }
+
+    private async Task HandleSearch(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OnSortChanged(ChangeEventArgs e)
+    {
+        queryParams.SortBy = e.Value?.ToString();
+        queryParams.PageNumber = 1;
+        await LoadDataAsync();
+    }
+
+    private async Task OnSortDirectionChanged(ChangeEventArgs e)
+    {
+        if (bool.TryParse(e.Value?.ToString(), out bool isDescending))
+        {
+            queryParams.SortDescending = isDescending;
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int newSize))
+        {
+            queryParams.PageSize = newSize;
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task NextPage()
+    {
+        if (queryParams.PageNumber < TotalPages)
+        {
+            queryParams.PageNumber++;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task PreviousPage()
+    {
+        if (queryParams.PageNumber > 1)
+        {
+            queryParams.PageNumber--;
+            await LoadDataAsync();
+        }
+    }
+}

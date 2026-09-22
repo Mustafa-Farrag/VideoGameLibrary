@@ -21,7 +21,25 @@ namespace VideoGameLibrary.ApiService.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("VideoGameLibrary.Shared.Developer", b =>
+            modelBuilder.Entity("VideoGameLibrary.ApiService.Data.CoverImage", b =>
+                {
+                    b.Property<string>("ImageId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("ContentType")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("varbinary(max)");
+
+                    b.HasKey("ImageId");
+
+                    b.ToTable("CoverImages");
+                });
+
+            modelBuilder.Entity("VideoGameLibrary.ApiService.Data.Developer", b =>
                 {
                     b.Property<long>("IgdbId")
                         .HasColumnType("bigint");
@@ -38,7 +56,7 @@ namespace VideoGameLibrary.ApiService.Migrations
                     b.ToTable("Developers");
                 });
 
-            modelBuilder.Entity("VideoGameLibrary.Shared.Genre", b =>
+            modelBuilder.Entity("VideoGameLibrary.ApiService.Data.Genre", b =>
                 {
                     b.Property<long>("IgdbId")
                         .HasColumnType("bigint");
@@ -55,7 +73,7 @@ namespace VideoGameLibrary.ApiService.Migrations
                     b.ToTable("Genres");
                 });
 
-            modelBuilder.Entity("VideoGameLibrary.Shared.Platform", b =>
+            modelBuilder.Entity("VideoGameLibrary.ApiService.Data.Platform", b =>
                 {
                     b.Property<long>("IgdbId")
                         .HasColumnType("bigint");
@@ -72,7 +90,7 @@ namespace VideoGameLibrary.ApiService.Migrations
                     b.ToTable("Platforms");
                 });
 
-            modelBuilder.Entity("VideoGameLibrary.Shared.Publisher", b =>
+            modelBuilder.Entity("VideoGameLibrary.ApiService.Data.Publisher", b =>
                 {
                     b.Property<long>("IgdbId")
                         .HasColumnType("bigint");

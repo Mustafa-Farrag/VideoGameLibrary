@@ -27,4 +27,7 @@ public class IgdbGameDto
 
     [JsonPropertyName("involved_companies")]
     public List<IgdbInvolvedCompanyDto>? InvolvedCompanies { get; set; }
+
+    [JsonPropertyName("cover")]
+    public IgdbCoverDto? Cover { get; set; }
 }

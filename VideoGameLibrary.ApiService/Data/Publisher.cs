@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace VideoGameLibrary.Shared;
+namespace VideoGameLibrary.ApiService.Data;
 
 public class Publisher
 {

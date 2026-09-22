@@ -1,4 +1,4 @@
-﻿using System.Net.Http.Headers;
+using System.Net.Http.Headers;
 using System.Text;
 using VideoGameLibrary.ApiService.Services.Igdb;
 using VideoGameLibrary.Shared;
@@ -10,7 +10,7 @@ public class IgdbClientService
     // NOTE: real-world wrapper libraries combine `search` and `sort` in the same
     // Apicalypse query successfully, so both are sent together here.
     private const string GameFields =
-        "id, name, summary, rating, first_release_date, " +
+        "id, name, summary, rating, first_release_date, cover.image_id, " +
         "genres.id, genres.name, platforms.id, platforms.name, " +
         "involved_companies.company.id, involved_companies.company.name, " +
         "involved_companies.developer, involved_companies.publisher";
@@ -155,4 +155,18 @@ public class IgdbClientService
 
     public Task<List<IgdbLookupDto>> GetPlatformsAsync(CancellationToken ct = default)
         => FetchIgdbLookupsAsync("platforms", ct);
+
+    public async Task<(byte[] Bytes, string ContentType)?> GetCoverImageAsync(string imageId, CancellationToken ct = default)
+    {
+        var cdnUrl = $"https://images.igdb.com/igdb/image/upload/t_cover_big/{imageId}.jpg";
+        var response = await _httpClient.GetAsync(cdnUrl, ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+        return (bytes, contentType);
+    }
 }

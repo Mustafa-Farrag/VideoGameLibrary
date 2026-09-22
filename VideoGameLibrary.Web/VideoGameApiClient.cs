@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.WebUtilities;
+﻿using Microsoft.AspNetCore.WebUtilities;
 using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.Web.Services;
@@ -26,5 +26,20 @@ public class VideoGameApiClient
         var uri = QueryHelpers.AddQueryString("/videogame", queryParams);
 
         return await _httpClient.GetFromJsonAsync<PagedResult<VideoGameDto>>(uri, cancellationToken);
+    }
+
+    // Used by the /covers/{imageId} proxy endpoint in this project's Program.cs -
+    // apiservice isn't externally exposed, so the browser can't hit it directly.
+    public async Task<(byte[] Data, string ContentType)?> GetCoverAsync(string imageId, CancellationToken cancellationToken = default)
+    {
+        using var response = await _httpClient.GetAsync($"/videogame/cover/{imageId}", cancellationToken);
+        if (!response.IsSuccessStatusCode)
+        {
+            return null;
+        }
+
+        var bytes = await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        var contentType = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
+        return (bytes, contentType);
     }
 }

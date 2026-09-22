@@ -1,5 +1,4 @@
 ﻿using Microsoft.EntityFrameworkCore;
-using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.ApiService.Data;
 
@@ -15,6 +14,7 @@ public class VideoGamesLibraryContext : DbContext
     public DbSet<Platform> Platforms { get; set; }
     public DbSet<Publisher> Publishers { get; set; }
     public DbSet<Developer> Developers { get; set; }
+    public DbSet<CoverImage> CoverImages { get; set; }
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

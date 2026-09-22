@@ -23,7 +23,7 @@ builder.Services.AddDbContextFactory<VideoGamesLibraryContext>(
 );
 
 builder.Services.AddHostedService<GameDataSyncService>();
-builder.Services.AddScoped<IgdbClientService>();
+builder.Services.AddHttpClient<IgdbClientService>();
 
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
