@@ -1,7 +1,7 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace VideoGameLibrary.ApiService.Data;
+namespace VideoGameLibrary.ApiService.Models;
 
 // Local byte-cache of IGDB cover art, keyed by IGDB's own image_id.
 // Populated lazily on first request - a given image_id's art never changes,

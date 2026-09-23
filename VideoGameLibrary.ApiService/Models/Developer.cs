@@ -1,9 +1,9 @@
 ﻿using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace VideoGameLibrary.ApiService.Data;
+namespace VideoGameLibrary.ApiService.Models;
 
-public class Publisher
+public class Developer
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.None)]

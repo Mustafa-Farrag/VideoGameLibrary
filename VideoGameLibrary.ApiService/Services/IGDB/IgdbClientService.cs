@@ -7,10 +7,8 @@ namespace VideoGameLibrary.ApiService.Services.IGDB;
 
 public class IgdbClientService
 {
-    // NOTE: real-world wrapper libraries combine `search` and `sort` in the same
-    // Apicalypse query successfully, so both are sent together here.
     private const string GameFields =
-        "id, name, summary, rating, first_release_date, cover.image_id, " +
+        "id, name, summary, rating, rating_count, first_release_date, cover.image_id, " +
         "genres.id, genres.name, platforms.id, platforms.name, " +
         "involved_companies.company.id, involved_companies.company.name, " +
         "involved_companies.developer, involved_companies.publisher";
@@ -56,9 +54,6 @@ public class IgdbClientService
         _logger.LogInformation("Successfully refreshed IGDB OAuth Access Token.");
     }
 
-    // Games are always fetched live - there's no local Games table anymore.
-    // Returns the requested page plus the total match count (from /games/count)
-    // so the caller can build a PagedResult without a second round trip elsewhere.
     public async Task<(List<IgdbGameDto> Games, int TotalCount)> SearchGamesAsync(
         GameQueryParameters query, CancellationToken ct = default)
     {
@@ -70,7 +65,49 @@ public class IgdbClientService
         return (games, totalCount);
     }
 
+    public async Task<IgdbGameDto?> GetGameByIdAsync(long id, CancellationToken ct = default)
+    {
+        await EnsureAuthenticatedAsync(ct);
+        var body = $"fields {GameFields}; where id = {id};";
+        var games = await PostGamesQueryAsync(body, ct);
+        return games.FirstOrDefault();
+    }
+
     private static string BuildGamesQueryBody(GameQueryParameters query)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"fields {GameFields}; ");
+
+        var isSearching = !string.IsNullOrWhiteSpace(query.SearchTerm);
+
+        if (isSearching)
+        {
+            sb.Append($"search \"{EscapeApicalypse(query.SearchTerm!)}\"; ");
+        }
+
+        sb.Append($"where (rating_count >= {query.RatingCount} & rating != null) | (rating = null); ");
+
+        // IGDB rejects `sort` together with `search` (406) - search results are
+        // always ordered by relevancy, so sort is simply skipped while searching.
+        if (!isSearching)
+        {
+            var sortField = query.SortBy?.ToLowerInvariant() switch
+            {
+                "score" => "rating",
+                "date" => "first_release_date",
+                "name" => "name",
+                _ => "first_release_date"
+            };
+            sb.Append($"sort {sortField} {(query.SortDescending ? "desc" : "asc")}; ");
+        }
+
+        var offset = (query.PageNumber - 1) * query.PageSize;
+        sb.Append($"limit {query.PageSize}; offset {offset};");
+
+        return sb.ToString();
+    }
+
+    private static string BuildGamesCountBody(GameQueryParameters query)
     {
         var sb = new StringBuilder();
         sb.Append($"fields {GameFields}; ");
@@ -80,25 +117,10 @@ public class IgdbClientService
             sb.Append($"search \"{EscapeApicalypse(query.SearchTerm)}\"; ");
         }
 
-        var sortField = query.SortBy?.ToLowerInvariant() switch
-        {
-            "score" => "rating",
-            "date" => "first_release_date",
-            "name" => "name",
-            _ => "first_release_date"
-        };
-        sb.Append($"sort {sortField} {(query.SortDescending ? "desc" : "asc")}; ");
-
-        var offset = (query.PageNumber - 1) * query.PageSize;
-        sb.Append($"limit {query.PageSize}; offset {offset};");
+        sb.Append($"where (rating_count >= {query.RatingCount} & rating != null) | (rating = null); ");
 
         return sb.ToString();
     }
-
-    private static string BuildGamesCountBody(GameQueryParameters query) =>
-        string.IsNullOrWhiteSpace(query.SearchTerm)
-            ? string.Empty
-            : $"search \"{EscapeApicalypse(query.SearchTerm)}\";";
 
     private static string EscapeApicalypse(string value) => value.Replace("\"", "\\\"");
 
@@ -108,6 +130,7 @@ public class IgdbClientService
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games");
         request.Headers.Add("Client-ID", clientId);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Content = new StringContent(body);
 
         var response = await _httpClient.SendAsync(request, ct);
@@ -122,6 +145,7 @@ public class IgdbClientService
         using var request = new HttpRequestMessage(HttpMethod.Post, "https://api.igdb.com/v4/games/count");
         request.Headers.Add("Client-ID", clientId);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         request.Content = new StringContent(body);
 
         var response = await _httpClient.SendAsync(request, ct);
@@ -140,6 +164,7 @@ public class IgdbClientService
 
         request.Headers.Add("Client-ID", clientId);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
 
         request.Content = new StringContent("fields id, name; limit 500; sort name asc;");
 

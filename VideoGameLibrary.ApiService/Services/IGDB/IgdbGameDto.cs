@@ -16,6 +16,9 @@ public class IgdbGameDto
     [JsonPropertyName("rating")]
     public double? Rating { get; set; }
 
+    [JsonPropertyName("rating_count")]
+    public int? RatingCount { get; set; }
+
     [JsonPropertyName("first_release_date")]
     public long? FirstReleaseDate { get; set; }
 

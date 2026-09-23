@@ -1,4 +1,5 @@
 ﻿using Microsoft.EntityFrameworkCore;
+using VideoGameLibrary.ApiService.Models;
 using VideoGameLibrary.ApiService.Services.IGDB;
 
 namespace VideoGameLibrary.ApiService.Data;

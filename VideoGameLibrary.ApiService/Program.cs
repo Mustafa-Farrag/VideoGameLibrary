@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OpenTelemetry.Trace;
 using VideoGameLibrary.ApiService.Data;
 using VideoGameLibrary.ApiService.Services.IGDB;
 
@@ -25,8 +26,22 @@ builder.Services.AddDbContextFactory<VideoGamesLibraryContext>(
 builder.Services.AddHostedService<GameDataSyncService>();
 builder.Services.AddHttpClient<IgdbClientService>();
 
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddOpenTelemetry()
+    .WithTracing(tracing => tracing
+        .AddAspNetCoreInstrumentation()
+        .AddHttpClientInstrumentation(options =>
+        {
+            options.EnrichWithHttpRequestMessage = (activity, req) => {
+                if (req.Content is StringContent || req.Content?.Headers.ContentType?.MediaType == "application/json")
+                {
+                    activity.SetTag("http.request.body", req.Content.ReadAsStringAsync().Result);
+                }
+            };
+            options.EnrichWithHttpResponseMessage = (activity, res) =>
+            {
+                activity.SetTag("http.response.body", res.Content.ReadAsStringAsync().Result);
+            };
+        }));
 
 var app = builder.Build();
 

@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.AspNetCore.WebUtilities;
 using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.Web.Services;
@@ -19,6 +19,7 @@ public class VideoGameApiClient
             ["searchTerm"] = parameters.SearchTerm,
             ["sortBy"] = parameters.SortBy,
             ["sortDescending"] = parameters.SortDescending.ToString().ToLowerInvariant(),
+            ["ratingCount"] = parameters.RatingCount.ToString(),
             ["pageNumber"] = parameters.PageNumber.ToString(),
             ["pageSize"] = parameters.PageSize.ToString()
         };
@@ -26,6 +27,18 @@ public class VideoGameApiClient
         var uri = QueryHelpers.AddQueryString("/videogame", queryParams);
 
         return await _httpClient.GetFromJsonAsync<PagedResult<VideoGameDto>>(uri, cancellationToken);
+    }
+
+    public async Task<VideoGameDto?> GetVideoGameByIdAsync(long id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            return await _httpClient.GetFromJsonAsync<VideoGameDto>($"/videogame/{id}", cancellationToken);
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return null;
+        }
     }
 
     // Used by the /covers/{imageId} proxy endpoint in this project's Program.cs -

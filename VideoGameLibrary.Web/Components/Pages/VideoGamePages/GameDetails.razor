@@ -1,0 +1,160 @@
+@page "/videogames/{Id:long}"
+@using VideoGameLibrary.Shared
+@using VideoGameLibrary.Web.Services
+@attribute [StreamRendering(true)]
+@attribute [OutputCache(Duration = 5)]
+
+@inject VideoGameApiClient videoGameApi
+@inject NavigationManager Navigation
+
+<PageTitle>@(game != null ? game.Title : "Game Details") - Video Game Library</PageTitle>
+
+<div class="max-w-5xl mx-auto">
+    <div class="mb-4">
+        <a href="/enhancedvideogames" class="inline-flex items-center gap-2 rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-100 dark:hover:bg-gray-700">
+            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
+                <path fill-rule="evenodd" d="M15 8a.5.5 0 0 0-.5-.5H2.707l3.147-3.146a.5.5 0 1 0-.708-.708l-4 4a.5.5 0 0 0 0 .708l4 4a.5.5 0 0 0 .708-.708L2.707 8.5H14.5A.5.5 0 0 0 15 8"/>
+            </svg>
+            <span>Back to Games</span>
+        </a>
+    </div>
+
+    @if (isLoading)
+    {
+        <div class="flex flex-col items-center justify-center gap-3 py-20">
+            <div class="h-12 w-12 rounded-full border-4 border-gray-300 dark:border-gray-600 border-t-blue-600 animate-spin"></div>
+            <span class="text-lg font-medium text-gray-500 dark:text-gray-400">Loading game details...</span>
+        </div>
+    }
+    else if (game != null)
+    {
+        <div class="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg overflow-hidden mb-8">
+            <div class="p-6 md:p-8">
+                <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                    <!-- Cover -->
+                    <div class="md:col-span-5 lg:col-span-4">
+                        <div class="relative aspect-[3/4] w-full max-w-xs mx-auto rounded-2xl shadow-sm overflow-hidden bg-gradient-to-br from-gray-700 to-gray-900">
+                            @if (!string.IsNullOrWhiteSpace(game.CoverImageId))
+                            {
+                                <img src="/covers/@game.CoverImageId" alt="@game.Title cover art" class="h-full w-full object-cover" />
+                            }
+                            else
+                            {
+                                <div class="flex h-full flex-col items-center justify-center p-6 text-gray-300">
+                                    <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" fill="currentColor" class="opacity-50 mb-3" viewBox="0 0 16 16">
+                                        <path d="M11.5 6.001a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m-6 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/>
+                                        <path d="M2.4 3.32a.5.5 0 0 0-.76.634l.2.3A9 9 0 0 0 0 9.77a.5.5 0 0 0 .866.5.5.5 0 0 1 .533-.356A10 10 0 0 1 10.4 1.83a.5.5 0 0 0-.256-.966 11 11 0 0 0-9.744 2.456z"/>
+                                        <path d="M11.182.008C9.574-.012 7.967.067 6.368.243a12 12 0 0 0-5.32 1.947.5.5 0 0 0 .524.853c1.554-.954 3.267-1.57 5.045-1.828 1.488-.216 2.993-.24 4.492-.072a10.9 10.9 0 0 1 4.26 1.442.5.5 0 0 0 .524-.853A11.9 11.9 0 0 0 11.182.008"/>
+                                        <path d="M4.104 2.76A10.9 10.9 0 0 0 0 9.77a.5.5 0 0 0 .866.5.5.5 0 0 1 .533-.356A10 10 0 0 1 10.4 1.83a.5.5 0 0 0-.256-.966 11 11 0 0 0-6.04 1.896"/>
+                                        <path d="M1.5 9A6.5 6.5 0 1 0 8 2.5 6.507 6.507 0 0 0 1.5 9m5.25-3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0M4.5 9a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0m3 3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0m3-3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0"/>
+                                    </svg>
+                                    <span class="font-semibold text-center">No Cover Art Available</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+
+                    <!-- Details -->
+                    <div class="md:col-span-7 lg:col-span-8">
+                        <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+                            <h1 class="text-3xl font-bold text-gray-900 dark:text-gray-100">@game.Title</h1>
+                            <span class="rounded-lg px-3 py-1.5 text-base font-semibold shadow-sm @GetRatingBadgeClass(game.Rating)">
+                                Rating: @(game.Rating.HasValue ? game.Rating.Value.ToString() : "N/A")
+                            </span>
+                        </div>
+
+                        <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 py-3 border-y border-gray-200 dark:border-gray-700 mb-4">
+                            <div>
+                                <div class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Developer</div>
+                                <div class="text-sm font-medium text-gray-900 dark:text-gray-100">@game.Developer</div>
+                            </div>
+                            <div>
+                                <div class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Publisher</div>
+                                <div class="text-sm font-medium text-gray-900 dark:text-gray-100">@game.Publisher</div>
+                            </div>
+                            <div class="col-span-2 sm:col-span-1">
+                                <div class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Release Date</div>
+                                <div class="text-sm font-medium text-gray-900 dark:text-gray-100">@(game.ReleaseDate?.ToString("MMMM d, yyyy") ?? "Unknown")</div>
+                            </div>
+                        </div>
+
+                        @if (game.Genres != null && game.Genres.Any())
+                        {
+                            <div class="mb-3">
+                                <h6 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Genres</h6>
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach (var genre in game.Genres)
+                                    {
+                                        <span class="rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-sm px-3 py-1">
+                                            @genre
+                                        </span>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @if (game.Platforms != null && game.Platforms.Any())
+                        {
+                            <div class="mb-4">
+                                <h6 class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 mb-2">Platforms</h6>
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach (var platform in game.Platforms)
+                                    {
+                                        <span class="rounded-full border border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 text-sm px-3 py-1">
+                                            @platform
+                                        </span>
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        <div class="mt-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 p-4 shadow-sm">
+                            <h5 class="font-bold text-gray-900 dark:text-gray-100 mb-2">About This Game</h5>
+                            <p class="text-gray-600 dark:text-gray-300 leading-relaxed">
+                                @game.Summary
+                            </p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="rounded-2xl border border-yellow-200 dark:border-yellow-900 bg-yellow-50 dark:bg-yellow-900/30 text-center p-10 my-4">
+            <h4 class="text-lg font-bold text-yellow-800 dark:text-yellow-200 mb-2">Game Not Found</h4>
+            <p class="text-yellow-700 dark:text-yellow-300 mb-4">We couldn't find details for the requested video game (ID: @Id).</p>
+            <a href="/enhancedvideogames" class="inline-block rounded-full bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 text-sm font-semibold">
+                Return to Video Games Library
+            </a>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter]
+    public long Id { get; set; }
+
+    private VideoGameDto? game;
+    private bool isLoading = true;
+
+    private static string GetRatingBadgeClass(int? score) => score switch
+    {
+        >= 75 => "bg-green-600 text-white",
+        >= 50 => "bg-yellow-500 text-white",
+        > 0 => "bg-red-600 text-white",
+        _ => "bg-gray-500 text-white"
+    };
+
+    protected override async Task OnParametersSetAsync()
+    {
+        await LoadGameAsync();
+    }
+
+    private async Task LoadGameAsync()
+    {
+        isLoading = true;
+        game = await videoGameApi.GetVideoGameByIdAsync(Id);
+        isLoading = false;
+    }
+}

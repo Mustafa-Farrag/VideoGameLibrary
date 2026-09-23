@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.OutputCaching;
 using Microsoft.EntityFrameworkCore;
 using VideoGameLibrary.ApiService.Data;
+using VideoGameLibrary.ApiService.Models;
 using VideoGameLibrary.ApiService.Services.Igdb;
 using VideoGameLibrary.ApiService.Services.IGDB;
 using VideoGameLibrary.Shared;
@@ -59,6 +60,29 @@ public class VideoGameController : ControllerBase
         });
     }
 
+    [HttpGet("{id:long}")]
+    [OutputCache(Duration = 300, VaryByQueryKeys = new[] { "id" })]
+    public async Task<ActionResult<VideoGameDto>> GetVideoGameById(long id, CancellationToken cancellationToken = default)
+    {
+        var rawGame = await _igdbClient.GetGameByIdAsync(id, cancellationToken);
+        if (rawGame is null)
+        {
+            return NotFound();
+        }
+
+        try
+        {
+            await UpsertLookupsAsync(new List<IgdbGameDto> { rawGame }, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to upsert IGDB lookup data for game {GameId}.", id);
+        }
+
+        var dto = MapToDto(rawGame);
+        return Ok(dto);
+    }
+
     [HttpGet("cover/{imageId}")]
     [OutputCache(Duration = 86400)] // cover art for a given image_id never changes
     public async Task<IActionResult> GetCoverImage(string imageId, CancellationToken cancellationToken)
@@ -108,7 +132,7 @@ public class VideoGameController : ControllerBase
             Publisher = publisher ?? "Unknown",
             Developer = developer ?? "Unknown",
             ReleaseDate = releaseDate,
-            MetacriticScore = raw.Rating.HasValue ? (int)Math.Round(raw.Rating.Value) : null,
+            Rating = raw.Rating.HasValue ? (int)Math.Round(raw.Rating.Value) : null,
             Genres = raw.Genres?.Select(g => g.Name).ToList() ?? [],
             Platforms = raw.Platforms?.Select(p => p.Name).ToList() ?? []
         };
