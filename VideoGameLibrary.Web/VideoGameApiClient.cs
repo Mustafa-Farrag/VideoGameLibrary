@@ -14,15 +14,28 @@ public class VideoGameApiClient
 
     public async Task<PagedResult<VideoGameDto>?> GetVideoGamesAsync(GameQueryParameters parameters, CancellationToken cancellationToken = default)
     {
-        var queryParams = new Dictionary<string, string?>
+        // List<KeyValuePair<,>> (not a Dictionary) so genreIds/platformIds can
+        // appear multiple times - QueryHelpers.AddQueryString supports repeated
+        // keys this way, and ASP.NET Core model-binds repeated keys into a List<long>.
+        var queryParams = new List<KeyValuePair<string, string?>>
         {
-            ["searchTerm"] = parameters.SearchTerm,
-            ["sortBy"] = parameters.SortBy,
-            ["sortDescending"] = parameters.SortDescending.ToString().ToLowerInvariant(),
-            ["ratingCount"] = parameters.RatingCount.ToString(),
-            ["pageNumber"] = parameters.PageNumber.ToString(),
-            ["pageSize"] = parameters.PageSize.ToString()
+            new("searchTerm", parameters.SearchTerm),
+            new("sortBy", parameters.SortBy),
+            new("sortDescending", parameters.SortDescending.ToString().ToLowerInvariant()),
+            new("ratingCount", parameters.RatingCount.ToString()),
+            new("pageNumber", parameters.PageNumber.ToString()),
+            new("pageSize", parameters.PageSize.ToString())
         };
+
+        foreach (var genreId in parameters.GenreIds)
+        {
+            queryParams.Add(new("genreIds", genreId.ToString()));
+        }
+
+        foreach (var platformId in parameters.PlatformIds)
+        {
+            queryParams.Add(new("platformIds", platformId.ToString()));
+        }
 
         var uri = QueryHelpers.AddQueryString("/videogame", queryParams);
 
@@ -39,6 +52,16 @@ public class VideoGameApiClient
         {
             return null;
         }
+    }
+
+    public async Task<List<LookupItemDto>> GetGenresAsync(CancellationToken cancellationToken = default)
+    {
+        return await _httpClient.GetFromJsonAsync<List<LookupItemDto>>("/lookup/genres", cancellationToken) ?? [];
+    }
+
+    public async Task<List<LookupItemDto>> GetPlatformsAsync(CancellationToken cancellationToken = default)
+    {
+        return await _httpClient.GetFromJsonAsync<List<LookupItemDto>>("/lookup/platforms", cancellationToken) ?? [];
     }
 
     // Used by the /covers/{imageId} proxy endpoint in this project's Program.cs -

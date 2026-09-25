@@ -85,7 +85,7 @@ public class IgdbClientService
             sb.Append($"search \"{EscapeApicalypse(query.SearchTerm!)}\"; ");
         }
 
-        sb.Append($"where (rating_count >= {query.RatingCount} & rating != null) | (rating = null); ");
+        sb.Append(BuildWhereClause(query));
 
         // IGDB rejects `sort` together with `search` (406) - search results are
         // always ordered by relevancy, so sort is simply skipped while searching.
@@ -117,9 +117,33 @@ public class IgdbClientService
             sb.Append($"search \"{EscapeApicalypse(query.SearchTerm)}\"; ");
         }
 
-        sb.Append($"where (rating_count >= {query.RatingCount} & rating != null) | (rating = null); ");
+        sb.Append(BuildWhereClause(query));
 
         return sb.ToString();
+    }
+
+    // Central place for every `where` condition - the rating/rating_count quality
+    // filter plus whatever optional genre/platform filter the caller supplied.
+    // The rating clause is wrapped in its own parens so additional `&` conditions
+    // AND onto the whole OR-group rather than just its last operand.
+    private static string BuildWhereClause(GameQueryParameters query)
+    {
+        var clauses = new List<string>
+        {
+            $"((rating_count >= {query.RatingCount} & rating != null) | (rating = null))"
+        };
+
+        if (query.GenreIds.Count > 0)
+        {
+            clauses.Add($"genres = ({string.Join(",", query.GenreIds)})");
+        }
+
+        if (query.PlatformIds.Count > 0)
+        {
+            clauses.Add($"platforms = ({string.Join(",", query.PlatformIds)})");
+        }
+
+        return $"where {string.Join(" & ", clauses)}; ";
     }
 
     private static string EscapeApicalypse(string value) => value.Replace("\"", "\\\"");

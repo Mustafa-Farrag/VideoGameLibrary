@@ -1,0 +1,435 @@
+@using VideoGameLibrary.Shared
+@using VideoGameLibrary.Web.Services
+
+@inject VideoGameApiClient videoGameApi
+
+<h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-4">@DisplayTitle</h1>
+
+<div class="flex flex-wrap items-center gap-3 mb-3">
+    <input type="text"
+           class="flex-1 min-w-[160px] rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+           placeholder="Search by name..."
+           @bind="queryParams.SearchTerm" @bind:event="oninput" @onkeyup="HandleSearch" />
+
+    <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            @onchange="OnSortChanged">
+        <option value="id">Default Sort</option>
+        <option value="name">Sort by Name</option>
+        <option value="score">Sort by Rating</option>
+        <option value="date">Sort by Release Date</option>
+    </select>
+
+    <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            @onchange="OnSortDirectionChanged">
+        <option value="true">Descending</option>
+        <option value="false">Ascending</option>
+    </select>
+
+    <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            @onchange="OnPageSizeChanged">
+        <option value="10">10 per page</option>
+        <option value="20">20 per page</option>
+        <option value="50">50 per page</option>
+    </select>
+
+    <button type="button" @onclick="OpenFilterPanel"
+            class="relative inline-flex items-center gap-2 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 px-3 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z" />
+        </svg>
+        Filters
+        @if (ActiveFilterCount > 0)
+        {
+            <span class="inline-flex items-center justify-center rounded-full bg-blue-600 text-white text-xs font-semibold h-5 min-w-5 px-1">@ActiveFilterCount</span>
+        }
+    </button>
+</div>
+
+@if (queryParams.GenreIds.Count > 0 || queryParams.PlatformIds.Count > 0)
+{
+    <div class="flex flex-wrap gap-2 mb-4">
+        @if (queryParams.GenreIds.Count > 0)
+        {
+            <span class="inline-flex items-center gap-2 rounded-full bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-sm px-3 py-1">
+                Genre: @GenreSummary
+                <button type="button" @onclick="ClearGenres" aria-label="Clear genre filter" class="hover:text-blue-900 dark:hover:text-blue-100">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </span>
+        }
+        @if (queryParams.PlatformIds.Count > 0)
+        {
+            <span class="inline-flex items-center gap-2 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 text-sm px-3 py-1">
+                Platform: @PlatformSummary
+                <button type="button" @onclick="ClearPlatforms" aria-label="Clear platform filter" class="hover:text-gray-950 dark:hover:text-white">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </span>
+        }
+    </div>
+}
+
+@if (isLoading)
+{
+    <div class="flex items-center justify-center gap-3 py-16">
+        <div class="h-8 w-8 rounded-full border-4 border-gray-300 dark:border-gray-600 border-t-blue-600 animate-spin"></div>
+        <span class="text-lg text-gray-500 dark:text-gray-400">Loading games...</span>
+    </div>
+}
+else if (pagedResult != null && pagedResult.Items.Any())
+{
+    <div class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4 mb-6">
+        @foreach (var game in pagedResult.Items)
+        {
+            <div class="group rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-sm hover:shadow-lg hover:-translate-y-1 transition-all duration-200 overflow-hidden flex flex-col">
+                <div class="relative aspect-[3/4] w-full overflow-hidden bg-gradient-to-br from-gray-700 to-gray-900">
+                    <a href="/videogames/@game.Id" class="block h-full w-full">
+                        @if (!string.IsNullOrWhiteSpace(game.CoverImageId))
+                        {
+                            <img src="/covers/@game.CoverImageId" alt="@game.Title cover" loading="lazy"
+                                 class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105" />
+                        }
+                        else
+                        {
+                            <div class="flex h-full flex-col items-center justify-center p-3 text-gray-400">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-12 w-12 opacity-50 mb-2" fill="currentColor" viewBox="0 0 16 16">
+                                    <path d="M11.5 6.001a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0m-6 0a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0"/>
+                                    <path d="M2.4 3.32a.5.5 0 0 0-.76.634l.2.3A9 9 0 0 0 0 9.77a.5.5 0 0 0 .866.5.5.5 0 0 1 .533-.356A10 10 0 0 1 10.4 1.83a.5.5 0 0 0-.256-.966 11 11 0 0 0-9.744 2.456z"/>
+                                    <path d="M11.182.008C9.574-.012 7.967.067 6.368.243a12 12 0 0 0-5.32 1.947.5.5 0 0 0 .524.853c1.554-.954 3.267-1.57 5.045-1.828 1.488-.216 2.993-.24 4.492-.072a10.9 10.9 0 0 1 4.26 1.442.5.5 0 0 0 .524-.853A11.9 11.9 0 0 0 11.182.008"/>
+                                    <path d="M4.104 2.76A10.9 10.9 0 0 0 0 9.77a.5.5 0 0 0 .866.5.5.5 0 0 1 .533-.356A10 10 0 0 1 10.4 1.83a.5.5 0 0 0-.256-.966 11 11 0 0 0-6.04 1.896"/>
+                                    <path d="M1.5 9A6.5 6.5 0 1 0 8 2.5 6.507 6.507 0 0 0 1.5 9m5.25-3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0M4.5 9a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0m3 3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0m3-3a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0"/>
+                                </svg>
+                                <span class="text-xs font-semibold">No Cover Art</span>
+                            </div>
+                        }
+                    </a>
+
+                    <span class="pointer-events-none absolute top-2 right-2 rounded-full px-2 py-0.5 text-xs font-semibold shadow @GetRatingBadgeClass(game.Rating)">
+                        @(game.Rating.HasValue ? game.Rating.Value.ToString() : "N/A")
+                    </span>
+                </div>
+
+                <div class="flex flex-col gap-1 p-3">
+                    <a href="/videogames/@game.Id" class="truncate text-sm font-semibold text-gray-900 dark:text-gray-100 hover:text-blue-600 dark:hover:text-blue-400" title="@game.Title">
+                        @game.Title
+                    </a>
+                    <span class="text-xs text-gray-500 dark:text-gray-400">@(game.ReleaseDate?.ToString("MMM d, yyyy") ?? "N/A")</span>
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="flex justify-between items-center border-t border-gray-200 dark:border-gray-700 pt-4">
+        <button class="rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100 dark:hover:bg-gray-700"
+                disabled="@(queryParams.PageNumber <= 1)" @onclick="PreviousPage">
+            &laquo; Previous
+        </button>
+        <span class="text-sm font-medium text-gray-600 dark:text-gray-400">
+            Page @queryParams.PageNumber of @TotalPages <span class="hidden sm:inline">(@pagedResult.TotalCount total items)</span>
+        </span>
+        <button class="rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100 dark:hover:bg-gray-700"
+                disabled="@(queryParams.PageNumber >= TotalPages)" @onclick="NextPage">
+            Next &raquo;
+        </button>
+    </div>
+}
+else
+{
+    <div class="rounded-lg border border-blue-200 dark:border-blue-900 bg-blue-50 dark:bg-blue-900/30 text-blue-800 dark:text-blue-200 text-center py-4 my-4">
+        No video games found. Try adjusting your search criteria.
+    </div>
+}
+
+@if (isFilterPanelOpen)
+{
+    <div class="fixed inset-0 z-40 bg-black/50" @onclick="CloseFilterPanel"></div>
+    <div class="fixed inset-y-0 right-0 z-50 w-80 bg-white dark:bg-gray-800 border-l border-gray-200 dark:border-gray-700 shadow-xl flex flex-col p-5 gap-5 overflow-y-auto">
+        <div class="flex items-center justify-between">
+            <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100">Filters</h2>
+            <button type="button" @onclick="CloseFilterPanel" aria-label="Close filters" class="text-gray-500 dark:text-gray-400 hover:text-gray-800 dark:hover:text-gray-200">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                </svg>
+            </button>
+        </div>
+
+        <div>
+            <div class="flex items-center justify-between mb-1.5">
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Genre</label>
+                <span class="text-xs text-gray-500 dark:text-gray-400">@pendingGenreIds.Count selected</span>
+            </div>
+            <div class="border border-gray-300 dark:border-gray-600 rounded-md max-h-40 overflow-y-auto">
+                @foreach (var genre in allGenres)
+                {
+                    <label class="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
+                        <input type="checkbox" checked="@pendingGenreIds.Contains(genre.Id)" @onchange="@((ChangeEventArgs e) => ToggleGenre(genre.Id, (bool)e.Value!))" />
+                        @genre.Name
+                    </label>
+                }
+            </div>
+        </div>
+
+        <div>
+            <div class="flex items-center justify-between mb-1.5">
+                <label class="text-sm font-medium text-gray-700 dark:text-gray-300">Platform</label>
+                <span class="text-xs text-gray-500 dark:text-gray-400">@pendingPlatformIds.Count selected</span>
+            </div>
+            <input type="text" placeholder="Search platforms..."
+                   class="w-full mb-1.5 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                   @bind="platformFilterText" @bind:event="oninput" />
+            <div class="border border-gray-300 dark:border-gray-600 rounded-md max-h-40 overflow-y-auto">
+                @foreach (var platform in FilteredPlatforms)
+                {
+                    <label class="flex items-center gap-2 px-3 py-1.5 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 cursor-pointer">
+                        <input type="checkbox" checked="@pendingPlatformIds.Contains(platform.Id)" @onchange="@((ChangeEventArgs e) => TogglePlatform(platform.Id, (bool)e.Value!))" />
+                        @platform.Name
+                    </label>
+                }
+            </div>
+        </div>
+
+        <div>
+            <label class="text-sm font-medium text-gray-700 dark:text-gray-300 block mb-1.5">Min rating count</label>
+            <select class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    @bind="pendingRatingCount">
+                <option value="10">Min 10 ratings</option>
+                <option value="20">Min 20 ratings</option>
+                <option value="50">Min 50 ratings</option>
+                <option value="100">Min 100 ratings</option>
+            </select>
+        </div>
+
+        <div class="mt-auto flex gap-2 pt-2">
+            <button type="button" @onclick="ClearAllFilters"
+                    class="flex-1 rounded-md border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+                Clear all
+            </button>
+            <button type="button" @onclick="ApplyFilters"
+                    class="flex-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 text-sm font-semibold">
+                Apply
+            </button>
+        </div>
+    </div>
+}
+
+@code {
+    // Fixed for the lifetime of this instance - the page hosting this component
+    // sets these once (e.g. GenreGames.razor pins GenreId), the filter panel
+    // lets the user add more on top of whatever was pinned.
+    [Parameter]
+    public string Title { get; set; } = "All Video Games";
+
+    [Parameter]
+    public long? GenreId { get; set; }
+
+    [Parameter]
+    public long? PlatformId { get; set; }
+
+    private PagedResult<VideoGameDto>? pagedResult;
+    private GameQueryParameters queryParams = new() { PageSize = 10, SortDescending = true };
+    private bool isLoading = true;
+
+    private List<LookupItemDto> allGenres = [];
+    private List<LookupItemDto> allPlatforms = [];
+    private bool isFilterPanelOpen;
+    private HashSet<long> pendingGenreIds = [];
+    private HashSet<long> pendingPlatformIds = [];
+    private int pendingRatingCount;
+    private string platformFilterText = string.Empty;
+
+    private int TotalPages => pagedResult == null || pagedResult.TotalCount == 0
+        ? 1
+        : (int)Math.Ceiling((double)pagedResult.TotalCount / queryParams.PageSize);
+
+    private int ActiveFilterCount => queryParams.GenreIds.Count + queryParams.PlatformIds.Count;
+
+    private string GenreSummary => Summarize(queryParams.GenreIds, allGenres);
+    private string PlatformSummary => Summarize(queryParams.PlatformIds, allPlatforms);
+
+    private string DisplayTitle
+    {
+        get
+        {
+            var hasGenres = queryParams.GenreIds.Count > 0;
+            var hasPlatforms = queryParams.PlatformIds.Count > 0;
+
+            if (hasGenres && hasPlatforms) return $"{GenreSummary} \u00b7 {PlatformSummary}";
+            if (hasGenres) return $"Genre: {GenreSummary}";
+            if (hasPlatforms) return $"Platform: {PlatformSummary}";
+            return Title;
+        }
+    }
+
+    private IEnumerable<LookupItemDto> FilteredPlatforms =>
+        string.IsNullOrWhiteSpace(platformFilterText)
+            ? allPlatforms
+            : allPlatforms.Where(p => p.Name.Contains(platformFilterText, StringComparison.OrdinalIgnoreCase));
+
+    private static string Summarize(List<long> ids, List<LookupItemDto> all)
+    {
+        var names = all.Where(x => ids.Contains(x.Id)).Select(x => x.Name).ToList();
+        return names.Count <= 2 ? string.Join(", ", names) : $"{names[0]}, {names[1]} +{names.Count - 2}";
+    }
+
+    private static string GetRatingBadgeClass(int? score) => score switch
+    {
+        >= 75 => "bg-green-600 text-white",
+        >= 50 => "bg-yellow-500 text-white",
+        > 0 => "bg-red-600 text-white",
+        _ => "bg-gray-500 text-white"
+    };
+
+    protected override async Task OnInitializedAsync()
+    {
+        var genresTask = videoGameApi.GetGenresAsync();
+        var platformsTask = videoGameApi.GetPlatformsAsync();
+        await Task.WhenAll(genresTask, platformsTask);
+
+        allGenres = genresTask.Result;
+        allPlatforms = platformsTask.Result;
+    }
+
+    // Handles both the first load and subsequent navigations that land on the
+    // same live GameBrowser instance with a different genreId/platformId in the
+    // URL (e.g. clicking a different genre badge while already on this page).
+    private bool initialLoadDone;
+    private long? previousGenreId;
+    private long? previousPlatformId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var filtersChanged = GenreId != previousGenreId || PlatformId != previousPlatformId;
+        if (!initialLoadDone || filtersChanged)
+        {
+            initialLoadDone = true;
+            previousGenreId = GenreId;
+            previousPlatformId = PlatformId;
+            queryParams.GenreIds = GenreId.HasValue ? [GenreId.Value] : [];
+            queryParams.PlatformIds = PlatformId.HasValue ? [PlatformId.Value] : [];
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        pagedResult = await videoGameApi.GetVideoGamesAsync(queryParams);
+        isLoading = false;
+    }
+
+    private async Task HandleSearch(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OnSortChanged(ChangeEventArgs e)
+    {
+        queryParams.SortBy = e.Value?.ToString();
+        queryParams.PageNumber = 1;
+        await LoadDataAsync();
+    }
+
+    private async Task OnSortDirectionChanged(ChangeEventArgs e)
+    {
+        if (bool.TryParse(e.Value?.ToString(), out bool isDescending))
+        {
+            queryParams.SortDescending = isDescending;
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task OnPageSizeChanged(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out int newSize))
+        {
+            queryParams.PageSize = newSize;
+            queryParams.PageNumber = 1;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task NextPage()
+    {
+        if (queryParams.PageNumber < TotalPages)
+        {
+            queryParams.PageNumber++;
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task PreviousPage()
+    {
+        if (queryParams.PageNumber > 1)
+        {
+            queryParams.PageNumber--;
+            await LoadDataAsync();
+        }
+    }
+
+    private void OpenFilterPanel()
+    {
+        pendingGenreIds = [.. queryParams.GenreIds];
+        pendingPlatformIds = [.. queryParams.PlatformIds];
+        pendingRatingCount = queryParams.RatingCount;
+        platformFilterText = string.Empty;
+        isFilterPanelOpen = true;
+    }
+
+    private void CloseFilterPanel() => isFilterPanelOpen = false;
+
+    private void ToggleGenre(long id, bool isChecked)
+    {
+        if (isChecked) pendingGenreIds.Add(id);
+        else pendingGenreIds.Remove(id);
+    }
+
+    private void TogglePlatform(long id, bool isChecked)
+    {
+        if (isChecked) pendingPlatformIds.Add(id);
+        else pendingPlatformIds.Remove(id);
+    }
+
+    private async Task ApplyFilters()
+    {
+        queryParams.GenreIds = [.. pendingGenreIds];
+        queryParams.PlatformIds = [.. pendingPlatformIds];
+        queryParams.RatingCount = pendingRatingCount;
+        queryParams.PageNumber = 1;
+        isFilterPanelOpen = false;
+        await LoadDataAsync();
+    }
+
+    private async Task ClearAllFilters()
+    {
+        queryParams.GenreIds = [];
+        queryParams.PlatformIds = [];
+        queryParams.RatingCount = 50;
+        queryParams.PageNumber = 1;
+        isFilterPanelOpen = false;
+        await LoadDataAsync();
+    }
+
+    private async Task ClearGenres()
+    {
+        queryParams.GenreIds = [];
+        queryParams.PageNumber = 1;
+        await LoadDataAsync();
+    }
+
+    private async Task ClearPlatforms()
+    {
+        queryParams.PlatformIds = [];
+        queryParams.PageNumber = 1;
+        await LoadDataAsync();
+    }
+}

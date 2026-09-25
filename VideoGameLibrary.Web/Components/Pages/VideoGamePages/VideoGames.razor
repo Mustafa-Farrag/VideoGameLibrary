@@ -54,10 +54,10 @@ else if (pagedResult != null)
             <PropertyColumn Property="@(g => g.ReleaseDate)" Title="Release Date" Format="yyyy-MM-dd" />
             <PropertyColumn Property="@(g => g.Rating)" Title="Rating" />
             <TemplateColumn Title="Platforms">
-                @string.Join(", ", context.Platforms)
+                @string.Join(", ", context.Platforms.Select(p => p.Name))
             </TemplateColumn>
             <TemplateColumn Title="Genres">
-                @string.Join(", ", context.Genres)
+                @string.Join(", ", context.Genres.Select(g => g.Name))
             </TemplateColumn>
         </QuickGrid>
     </div>

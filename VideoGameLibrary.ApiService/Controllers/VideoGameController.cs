@@ -133,8 +133,8 @@ public class VideoGameController : ControllerBase
             Developer = developer ?? "Unknown",
             ReleaseDate = releaseDate,
             Rating = raw.Rating.HasValue ? (int)Math.Round(raw.Rating.Value) : null,
-            Genres = raw.Genres?.Select(g => g.Name).ToList() ?? [],
-            Platforms = raw.Platforms?.Select(p => p.Name).ToList() ?? []
+            Genres = raw.Genres?.Select(g => new LookupItemDto(g.Id, g.Name)).ToList() ?? [],
+            Platforms = raw.Platforms?.Select(p => new LookupItemDto(p.Id, p.Name)).ToList() ?? []
         };
     }
 

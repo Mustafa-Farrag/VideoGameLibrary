@@ -14,6 +14,6 @@ public class VideoGameDto
     public required string Developer { get; set; }
     public DateOnly? ReleaseDate { get; set; }
     public int? Rating { get; set; }
-    public List<string> Genres { get; set; } = [];
-    public List<string> Platforms { get; set; } = [];
+    public List<LookupItemDto> Genres { get; set; } = [];
+    public List<LookupItemDto> Platforms { get; set; } = [];
 }
