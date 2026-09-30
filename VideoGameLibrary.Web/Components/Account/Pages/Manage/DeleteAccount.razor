@@ -1,0 +1,90 @@
+@page "/Account/Manage/DeleteAccount"
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [Authorize]
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using VideoGameLibrary.Web.Data
+@using VideoGameLibrary.Web.Services
+
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject IdentityUserAccessor UserAccessor
+@inject IdentityRedirectManager RedirectManager
+@inject VideoGameApiClient videoGameApi
+
+<PageTitle>Delete account</PageTitle>
+
+<div class="max-w-sm mx-auto mt-16">
+    <h1 class="text-2xl font-bold text-red-600 dark:text-red-400 mb-2">Delete account</h1>
+    <p class="text-sm text-gray-600 dark:text-gray-400 mb-6">
+        This permanently deletes your account, along with your favorites, ratings, and comments. This can't be undone.
+    </p>
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm px-3 py-2">@errorMessage</div>
+    }
+
+    <EditForm Model="Input" method="post" OnValidSubmit="DeleteAccountAsync" FormName="delete-account" class="flex flex-col gap-4">
+        <DataAnnotationsValidator />
+
+        <div>
+            <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">Confirm your password</label>
+            <InputText type="password" @bind-Value="Input.Password"
+                       class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                       autocomplete="current-password" />
+            <ValidationMessage For="() => Input.Password" class="text-xs text-red-600 dark:text-red-400" />
+        </div>
+
+        <button type="submit" class="rounded-md bg-red-600 hover:bg-red-700 text-white px-4 py-2 text-sm font-semibold">Permanently delete my account</button>
+    </EditForm>
+
+    <p class="mt-4 text-sm text-gray-600 dark:text-gray-400">
+        <a href="Account/Manage" class="text-blue-600 dark:text-blue-400 hover:underline">Cancel</a>
+    </p>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = new();
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private string? errorMessage;
+
+    private async Task DeleteAccountAsync()
+    {
+        var user = await UserAccessor.GetRequiredUserAsync(HttpContext);
+
+        var passwordValid = await UserManager.CheckPasswordAsync(user, Input.Password);
+        if (!passwordValid)
+        {
+            errorMessage = "Incorrect password.";
+            return;
+        }
+
+        // ApiService first: if this fails, the account still exists to retry
+        // from, instead of ending up with Identity-less orphaned rows.
+        await videoGameApi.PurgeAccountDataAsync(user.Id);
+
+        var result = await UserManager.DeleteAsync(user);
+        if (!result.Succeeded)
+        {
+            errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        await SignInManager.SignOutAsync();
+        RedirectManager.RedirectTo("/");
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        [DataType(DataType.Password)]
+        public string Password { get; set; } = "";
+    }
+}

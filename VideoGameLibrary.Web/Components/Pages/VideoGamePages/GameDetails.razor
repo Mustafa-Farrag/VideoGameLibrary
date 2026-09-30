@@ -1,10 +1,13 @@
 @page "/videogames/{Id:long}"
+@using System.Security.Claims
+@using Microsoft.AspNetCore.Components.Authorization
 @using VideoGameLibrary.Shared
 @using VideoGameLibrary.Web.Services
 @attribute [StreamRendering(true)]
 @attribute [OutputCache(Duration = 5)]
 
 @inject VideoGameApiClient videoGameApi
+@inject UserNameResolver userNameResolver
 @inject NavigationManager Navigation
 
 <PageTitle>@(game != null ? game.Title : "Game Details") - Video Game Library</PageTitle>
@@ -28,7 +31,7 @@
     }
     else if (game != null)
     {
-        <div class="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg overflow-hidden mb-8">
+        <div class="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg overflow-hidden mb-6">
             <div class="p-6 md:p-8">
                 <div class="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
                     <!-- Cover -->
@@ -58,9 +61,30 @@
                     <div class="md:col-span-7 lg:col-span-8">
                         <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
                             <h1 class="text-3xl font-bold text-gray-900 dark:text-gray-100">@game.Title</h1>
-                            <span class="rounded-lg px-3 py-1.5 text-base font-semibold shadow-sm @GetRatingBadgeClass(game.Rating)">
-                                Rating: @(game.Rating.HasValue ? game.Rating.Value.ToString() : "N/A")
-                            </span>
+                            <div class="flex items-center gap-2">
+                                <AuthorizeView>
+                                    <Authorized>
+                                        <button type="button" @onclick="ToggleFavorite" aria-label="Toggle favorite"
+                                                class="inline-flex items-center justify-center rounded-full border border-gray-300 dark:border-gray-600 p-2 hover:bg-gray-100 dark:hover:bg-gray-700">
+                                            @if (isFavorited)
+                                            {
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-red-500" viewBox="0 0 24 24" fill="currentColor">
+                                                    <path d="M12 21s-6.716-4.35-9.428-8.06C.86 10.42 1.2 7.1 3.6 5.1a5.5 5.5 0 017.6.9l.8 1 .8-1a5.5 5.5 0 017.6-.9c2.4 2 2.74 5.32 1.03 7.84C18.716 16.65 12 21 12 21z" />
+                                                </svg>
+                                            }
+                                            else
+                                            {
+                                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-500 dark:text-gray-300" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                                                </svg>
+                                            }
+                                        </button>
+                                    </Authorized>
+                                </AuthorizeView>
+                                <span class="rounded-lg px-3 py-1.5 text-base font-semibold shadow-sm @GetRatingBadgeClass(game.Rating)">
+                                    Rating: @(game.Rating.HasValue ? game.Rating.Value.ToString() : "N/A")
+                                </span>
+                            </div>
                         </div>
 
                         <div class="grid grid-cols-2 sm:grid-cols-3 gap-4 py-3 border-y border-gray-200 dark:border-gray-700 mb-4">
@@ -120,6 +144,178 @@
                 </div>
             </div>
         </div>
+
+        <!-- Ratings (left) and comments (right) -->
+        <section class="rounded-2xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 shadow-lg overflow-hidden mb-8">
+            <div class="grid grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
+                <div class="p-5 border-b md:border-b-0 md:border-r border-gray-200 dark:border-gray-700">
+                    <div class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">IGDB score</div>
+                    <div class="text-2xl font-semibold text-gray-900 dark:text-gray-100 mb-3">@(game.Rating?.ToString() ?? "N/A")</div>
+
+                    <div class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Community score</div>
+                    <div class="text-2xl font-semibold text-gray-900 dark:text-gray-100">@CommunityScoreValue</div>
+                    <div class="text-xs text-gray-500 dark:text-gray-400 mb-3">@CommunityCountText</div>
+
+                    @if (ratingSummary is { Count: > 0 })
+                    {
+                        <div class="flex flex-col gap-1 mb-4">
+                            @foreach (var bucket in ratingSummary.Distribution)
+                            {
+                                <div class="flex items-center gap-2 text-[11px] text-gray-500 dark:text-gray-400">
+                                    <span class="w-10 shrink-0">@bucket.Label</span>
+                                    <div class="flex-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-700 overflow-hidden">
+                                        <div class="h-1.5 rounded-full bg-blue-600" style="width: @(BucketPercent(bucket))%"></div>
+                                    </div>
+                                    <span class="w-5 shrink-0 text-right">@bucket.Count</span>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    <AuthorizeView>
+                        <Authorized>
+                            <div class="flex items-center justify-between mb-1">
+                                <label for="user-rating" class="text-sm font-medium text-gray-700 dark:text-gray-300">Your rating</label>
+                                <span class="text-sm font-semibold text-gray-900 dark:text-gray-100">@pendingScore</span>
+                            </div>
+                            <input id="user-rating" type="range" min="1" max="100" step="1"
+                                   @bind="pendingScore" @bind:event="oninput"
+                                   class="w-full accent-blue-600" />
+                            <div class="flex flex-col gap-2 mt-2">
+                                <button type="button" @onclick="SaveRating"
+                                        class="w-full rounded-md bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 text-sm font-semibold">
+                                    @(ratingSummary?.MyScore is null ? "Save rating" : "Update rating")
+                                </button>
+                                @if (ratingSummary?.MyScore is not null)
+                                {
+                                    <button type="button" @onclick="ClearRating"
+                                            class="w-full rounded-md border border-gray-300 dark:border-gray-600 px-4 py-1.5 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+                                        Clear my rating
+                                    </button>
+                                }
+                            </div>
+                        </Authorized>
+                        <NotAuthorized>
+                            <p class="text-sm text-gray-600 dark:text-gray-400">
+                                <a href="Account/Login" class="text-blue-600 dark:text-blue-400 hover:underline">Log in</a> to rate this game.
+                            </p>
+                        </NotAuthorized>
+                    </AuthorizeView>
+                </div>
+
+                <div class="p-5">
+                    <h2 class="text-base font-semibold text-gray-900 dark:text-gray-100 mb-3">
+                        Comments <span class="text-sm font-normal text-gray-500 dark:text-gray-400">@commentTotal</span>
+                    </h2>
+
+                    <AuthorizeView>
+                        <Authorized>
+                            <div class="mb-4">
+                                <textarea rows="3" maxlength="@MaxCommentLength" placeholder="Share your thoughts on this game"
+                                          @bind="newComment" @bind:event="oninput"
+                                          class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                                <div class="flex items-center justify-between mt-2">
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">@newComment.Length / @MaxCommentLength</span>
+                                    <button type="button" @onclick="PostComment"
+                                            class="rounded-md bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 text-sm font-semibold">
+                                        Post comment
+                                    </button>
+                                </div>
+                                @if (commentError is not null)
+                                {
+                                    <p class="mt-1 text-xs text-red-600 dark:text-red-400">@commentError</p>
+                                }
+                            </div>
+                        </Authorized>
+                        <NotAuthorized>
+                            <p class="mb-4 text-sm text-gray-600 dark:text-gray-400">
+                                <a href="Account/Login" class="text-blue-600 dark:text-blue-400 hover:underline">Log in</a> to join the conversation.
+                            </p>
+                        </NotAuthorized>
+                    </AuthorizeView>
+
+                    @if (comments.Count == 0)
+                    {
+                        <p class="border-t border-gray-200 dark:border-gray-700 pt-4 text-sm text-gray-500 dark:text-gray-400">
+                            No comments yet. Be the first to share your thoughts.
+                        </p>
+                    }
+                    else
+                    {
+                        @foreach (var comment in comments)
+                        {
+                            <div @key="comment.Id" class="flex gap-3 py-3 border-t border-gray-200 dark:border-gray-700">
+                                <div class="h-8 w-8 shrink-0 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300 flex items-center justify-center text-xs font-semibold">
+                                    @Initials(NameFor(comment))
+                                </div>
+                                <div class="min-w-0 flex-1">
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        <span class="text-sm font-semibold text-gray-900 dark:text-gray-100">@NameFor(comment)</span>
+                                        @if (comment.IsMine)
+                                        {
+                                            <span class="rounded bg-gray-100 dark:bg-gray-700 px-1.5 py-0.5 text-[11px] text-gray-600 dark:text-gray-300">you</span>
+                                        }
+                                        <span class="text-xs text-gray-500 dark:text-gray-400">@TimeAgo(comment.CreatedAt)@(comment.EditedAt is not null ? " · edited" : "")</span>
+                                        @if (comment.AuthorScore is { } score)
+                                        {
+                                            <span class="rounded-md border border-gray-200 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 px-2 py-0.5 text-xs text-gray-700 dark:text-gray-200">Rated @score</span>
+                                        }
+                                    </div>
+
+                                    @if (editingCommentId == comment.Id)
+                                    {
+                                        <textarea rows="3" maxlength="@MaxCommentLength"
+                                                  @bind="editText" @bind:event="oninput"
+                                                  class="mt-2 w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"></textarea>
+                                        @if (editError is not null)
+                                        {
+                                            <p class="mt-1 text-xs text-red-600 dark:text-red-400">@editError</p>
+                                        }
+                                        <div class="mt-2 flex items-center gap-2">
+                                            <button type="button" @onclick="() => SaveEdit(comment)"
+                                                    class="rounded-md bg-blue-600 hover:bg-blue-700 text-white px-3 py-1 text-xs font-semibold">Save</button>
+                                            <button type="button" @onclick="CancelEdit"
+                                                    class="rounded-md border border-gray-300 dark:border-gray-600 px-3 py-1 text-xs font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">Cancel</button>
+                                        </div>
+                                    }
+                                    else
+                                    {
+                                        <p class="mt-1 text-sm leading-relaxed text-gray-700 dark:text-gray-200 whitespace-pre-line break-words">@comment.Body</p>
+
+                                        @if (comment.IsMine)
+                                        {
+                                            <div class="mt-1.5 flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
+                                                <button type="button" @onclick="() => StartEdit(comment)" class="hover:text-gray-900 dark:hover:text-gray-100">Edit</button>
+                                                @if (confirmDeleteId == comment.Id)
+                                                {
+                                                    <span>Delete this comment?</span>
+                                                    <button type="button" @onclick="() => DeleteComment(comment)" class="font-medium text-red-600 dark:text-red-400 hover:underline">Yes, delete</button>
+                                                    <button type="button" @onclick="() => confirmDeleteId = null" class="hover:text-gray-900 dark:hover:text-gray-100">Cancel</button>
+                                                }
+                                                else
+                                                {
+                                                    <button type="button" @onclick="() => confirmDeleteId = comment.Id" class="hover:text-gray-900 dark:hover:text-gray-100">Delete</button>
+                                                }
+                                            </div>
+                                        }
+                                    }
+                                </div>
+                            </div>
+                        }
+
+                        @if (comments.Count < commentTotal)
+                        {
+                            <div class="border-t border-gray-200 dark:border-gray-700 pt-3 text-center">
+                                <button type="button" @onclick="LoadMoreCommentsAsync"
+                                        class="text-sm text-blue-600 dark:text-blue-400 hover:underline">
+                                    @(isLoadingMoreComments ? "Loading..." : "Show more comments")
+                                </button>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </section>
     }
     else
     {
@@ -134,11 +330,46 @@
 </div>
 
 @code {
+    private const int MaxCommentLength = 1000;
+    private const int CommentPageSize = 10;
+
     [Parameter]
     public long Id { get; set; }
 
+    [CascadingParameter]
+    private Task<AuthenticationState>? AuthState { get; set; }
+
     private VideoGameDto? game;
     private bool isLoading = true;
+    private bool isFavorited;
+    private string? userId;
+    private RatingSummaryDto? ratingSummary;
+    private int pendingScore = 50;
+
+    private List<CommentDto> comments = [];
+    private Dictionary<string, string> userNames = [];
+    private int commentTotal;
+    private int commentPage = 1;
+    private bool isLoadingMoreComments;
+    private bool isPostingComment;
+    private string newComment = "";
+    private string? commentError;
+    private int? editingCommentId;
+    private string editText = "";
+    private string? editError;
+    private int? confirmDeleteId;
+
+    private string CommunityScoreValue => ratingSummary is { Count: > 0, Average: { } avg } ? avg.ToString("0.#") : "N/A";
+
+    private string CommunityCountText => (ratingSummary?.Count ?? 0) switch
+    {
+        0 => "No ratings yet",
+        1 => "1 rating",
+        var count => $"{count} ratings"
+    };
+
+    private int BucketPercent(RatingBucketDto bucket) =>
+        ratingSummary is { Count: > 0 } ? (int)Math.Round(bucket.Count * 100.0 / ratingSummary.Count) : 0;
 
     private static string GetRatingBadgeClass(int? score) => score switch
     {
@@ -148,9 +379,48 @@
         _ => "bg-gray-500 text-white"
     };
 
+    private string NameFor(CommentDto comment) =>
+        userNames.TryGetValue(comment.UserId, out var name) ? name : "Unknown user";
+
+    private static string Initials(string name) =>
+        name.Length >= 2 ? name[..2].ToUpperInvariant() : name.ToUpperInvariant();
+
+    private static string TimeAgo(DateTime createdAtUtc)
+    {
+        var utc = DateTime.SpecifyKind(createdAtUtc, DateTimeKind.Utc);
+        var span = DateTime.UtcNow - utc;
+
+        if (span.TotalMinutes < 1) return "just now";
+        if (span.TotalMinutes < 60) return $"{(int)span.TotalMinutes}m ago";
+        if (span.TotalHours < 24) return $"{(int)span.TotalHours}h ago";
+        if (span.TotalDays < 30) return $"{(int)span.TotalDays}d ago";
+        return utc.ToLocalTime().ToString("MMM d, yyyy");
+    }
+
     protected override async Task OnParametersSetAsync()
     {
+        newComment = "";
+        commentError = null;
+        editingCommentId = null;
+        confirmDeleteId = null;
+
         await LoadGameAsync();
+
+        if (AuthState is not null)
+        {
+            var authState = await AuthState;
+            userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (userId is not null)
+            {
+                isFavorited = await videoGameApi.IsFavoriteAsync(userId, Id);
+            }
+        }
+
+        // Everyone sees the community score; MyScore is only populated when userId is set.
+        ratingSummary = await videoGameApi.GetRatingSummaryAsync(userId, Id);
+        pendingScore = ratingSummary.MyScore ?? 50;
+
+        await LoadCommentsAsync();
     }
 
     private async Task LoadGameAsync()
@@ -158,5 +428,192 @@
         isLoading = true;
         game = await videoGameApi.GetVideoGameByIdAsync(Id);
         isLoading = false;
+    }
+
+    private async Task SaveRating()
+    {
+        if (userId is null) return;
+
+        await videoGameApi.SetRatingAsync(userId, Id, pendingScore);
+        ratingSummary = await videoGameApi.GetRatingSummaryAsync(userId, Id);
+        SyncOwnCommentScores();
+    }
+
+    private async Task ClearRating()
+    {
+        if (userId is null) return;
+
+        await videoGameApi.ClearRatingAsync(userId, Id);
+        ratingSummary = await videoGameApi.GetRatingSummaryAsync(userId, Id);
+        pendingScore = 50;
+        SyncOwnCommentScores();
+    }
+
+    // The "Rated N" chip on your own comments should follow your current rating
+    // without reloading (and resetting the pagination of) the whole comment list.
+    private void SyncOwnCommentScores()
+    {
+        for (var i = 0; i < comments.Count; i++)
+        {
+            if (comments[i].IsMine)
+            {
+                comments[i] = comments[i] with { AuthorScore = ratingSummary?.MyScore };
+            }
+        }
+    }
+
+    private async Task ToggleFavorite()
+    {
+        if (userId is null) return;
+
+        if (isFavorited)
+        {
+            await videoGameApi.RemoveFavoriteAsync(userId, Id);
+        }
+        else
+        {
+            await videoGameApi.AddFavoriteAsync(userId, Id);
+        }
+
+        isFavorited = !isFavorited;
+    }
+
+    private async Task LoadCommentsAsync()
+    {
+        commentPage = 1;
+        var page = await videoGameApi.GetCommentsAsync(userId, Id, 1, CommentPageSize);
+
+        comments = [.. page.Items];
+        commentTotal = page.TotalCount;
+
+        // Reset the cache so usernames are always the current ones, not a stale rename.
+        userNames = [];
+        await ResolveUserNamesAsync(comments);
+    }
+
+    private async Task LoadMoreCommentsAsync()
+    {
+        if (isLoadingMoreComments) return;
+
+        isLoadingMoreComments = true;
+        var page = await videoGameApi.GetCommentsAsync(userId, Id, commentPage + 1, CommentPageSize);
+        commentPage++;
+
+        // Newer comments posted meanwhile shift the pages down, so drop repeats.
+        var existingIds = comments.Select(c => c.Id).ToHashSet();
+        var fresh = page.Items.Where(c => !existingIds.Contains(c.Id)).ToList();
+
+        comments.AddRange(fresh);
+        commentTotal = page.TotalCount;
+        await ResolveUserNamesAsync(fresh);
+        isLoadingMoreComments = false;
+    }
+
+    private async Task ResolveUserNamesAsync(IEnumerable<CommentDto> items)
+    {
+        var missingIds = items.Select(c => c.UserId).Where(id => !userNames.ContainsKey(id)).Distinct().ToList();
+        if (missingIds.Count == 0) return;
+
+        var resolved = await userNameResolver.GetUserNamesAsync(missingIds);
+        foreach (var (id, name) in resolved)
+        {
+            userNames[id] = name;
+        }
+    }
+
+    private async Task PostComment()
+    {
+        if (userId is null || isPostingComment) return;
+
+        var body = newComment.Trim();
+        if (body.Length == 0)
+        {
+            commentError = "Write something first.";
+            return;
+        }
+
+        if (body.Length > MaxCommentLength)
+        {
+            commentError = $"Comments can be up to {MaxCommentLength} characters.";
+            return;
+        }
+
+        commentError = null;
+        isPostingComment = true;
+        var posted = await videoGameApi.AddCommentAsync(userId, Id, body);
+        isPostingComment = false;
+
+        if (!posted)
+        {
+            commentError = "Couldn't post your comment. Try again.";
+            return;
+        }
+
+        newComment = "";
+        await LoadCommentsAsync();
+    }
+
+    private void StartEdit(CommentDto comment)
+    {
+        editingCommentId = comment.Id;
+        editText = comment.Body;
+        editError = null;
+        confirmDeleteId = null;
+    }
+
+    private void CancelEdit()
+    {
+        editingCommentId = null;
+        editError = null;
+    }
+
+    private async Task SaveEdit(CommentDto comment)
+    {
+        if (userId is null) return;
+
+        var body = editText.Trim();
+        if (body.Length == 0)
+        {
+            editError = "Comment can't be empty.";
+            return;
+        }
+
+        if (body.Length > MaxCommentLength)
+        {
+            editError = $"Comments can be up to {MaxCommentLength} characters.";
+            return;
+        }
+
+        var saved = await videoGameApi.EditCommentAsync(userId, comment.Id, body);
+        if (!saved)
+        {
+            editError = "Couldn't save your changes. Try again.";
+            return;
+        }
+
+        var index = comments.FindIndex(c => c.Id == comment.Id);
+        if (index >= 0)
+        {
+            comments[index] = comments[index] with { Body = body, EditedAt = DateTime.UtcNow };
+        }
+
+        editingCommentId = null;
+        editError = null;
+    }
+
+    private async Task DeleteComment(CommentDto comment)
+    {
+        if (userId is null) return;
+
+        confirmDeleteId = null;
+        var deleted = await videoGameApi.DeleteCommentAsync(userId, comment.Id);
+        if (!deleted)
+        {
+            commentError = "Couldn't delete your comment. Try again.";
+            return;
+        }
+
+        comments.RemoveAll(c => c.Id == comment.Id);
+        commentTotal = Math.Max(0, commentTotal - 1);
     }
 }

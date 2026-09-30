@@ -1,0 +1,107 @@
+@page "/Account/Manage"
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [Authorize]
+
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Identity
+@using VideoGameLibrary.Web.Data
+
+@inject UserManager<ApplicationUser> UserManager
+@inject SignInManager<ApplicationUser> SignInManager
+@inject IdentityUserAccessor UserAccessor
+@inject IdentityRedirectManager RedirectManager
+
+<PageTitle>Manage account</PageTitle>
+
+<div class="max-w-sm mx-auto mt-16">
+    <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-6">Manage account</h1>
+
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="mb-4 rounded-md bg-blue-50 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 text-sm px-3 py-2">@statusMessage</div>
+    }
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="mb-4 rounded-md bg-red-50 dark:bg-red-900/30 text-red-700 dark:text-red-300 text-sm px-3 py-2">@errorMessage</div>
+    }
+
+    <div class="mb-6">
+        <div class="text-xs font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400">Email</div>
+        <div class="text-sm text-gray-900 dark:text-gray-100">@email</div>
+    </div>
+
+    <EditForm Model="Input" method="post" OnValidSubmit="ChangeUsernameAsync" FormName="change-username" class="flex flex-col gap-2 mb-8">
+        <DataAnnotationsValidator />
+        <label class="block text-sm font-medium text-gray-700 dark:text-gray-300">Username</label>
+        <InputText @bind-Value="Input.UserName"
+                   class="w-full rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <ValidationMessage For="() => Input.UserName" class="text-xs text-red-600 dark:text-red-400" />
+        <button type="submit" class="self-start rounded-md bg-blue-600 hover:bg-blue-700 text-white px-4 py-1.5 text-sm font-semibold mt-1">Save username</button>
+    </EditForm>
+
+    <div class="flex flex-col gap-2 mb-8">
+        <a href="Account/Manage/ChangePassword" class="text-sm text-blue-600 dark:text-blue-400 hover:underline">Change password</a>
+
+        <form action="Account/Manage/LogOutOtherSessions" method="post">
+            <AntiforgeryToken />
+            <button type="submit" class="text-left text-sm text-blue-600 dark:text-blue-400 hover:underline">Log out of all other sessions</button>
+        </form>
+    </div>
+
+    <div class="border-t border-gray-200 dark:border-gray-700 pt-4">
+        <a href="Account/Manage/DeleteAccount" class="text-sm text-red-600 dark:text-red-400 hover:underline">Delete my account</a>
+    </div>
+</div>
+
+@code {
+    [SupplyParameterFromForm]
+    private InputModel Input { get; set; } = new();
+
+    [CascadingParameter]
+    private HttpContext HttpContext { get; set; } = default!;
+
+    private string? email;
+    private string? statusMessage;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (HttpContext.Request.Cookies.TryGetValue(IdentityRedirectManager.StatusCookieName, out var status))
+        {
+            statusMessage = status;
+            HttpContext.Response.Cookies.Delete(IdentityRedirectManager.StatusCookieName);
+        }
+
+        var user = await UserAccessor.GetRequiredUserAsync(HttpContext);
+        email = await UserManager.GetEmailAsync(user);
+        Input.UserName ??= await UserManager.GetUserNameAsync(user);
+    }
+
+    private async Task ChangeUsernameAsync()
+    {
+        var user = await UserAccessor.GetRequiredUserAsync(HttpContext);
+        var currentUserName = await UserManager.GetUserNameAsync(user);
+
+        if (Input.UserName == currentUserName)
+        {
+            RedirectManager.RedirectToCurrentPage();
+        }
+
+        var result = await UserManager.SetUserNameAsync(user, Input.UserName);
+        if (!result.Succeeded)
+        {
+            errorMessage = string.Join(" ", result.Errors.Select(e => e.Description));
+            return;
+        }
+
+        await SignInManager.RefreshSignInAsync(user);
+        RedirectManager.RedirectToCurrentPageWithStatus("Username updated.", HttpContext);
+    }
+
+    private sealed class InputModel
+    {
+        [Required]
+        public string? UserName { get; set; }
+    }
+}

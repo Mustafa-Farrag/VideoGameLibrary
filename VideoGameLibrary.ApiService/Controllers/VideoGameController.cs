@@ -83,6 +83,24 @@ public class VideoGameController : ControllerBase
         return Ok(dto);
     }
 
+    [HttpGet("batch")]
+    public async Task<ActionResult<List<VideoGameDto>>> GetVideoGamesBatch(
+        [FromQuery] List<long> ids, CancellationToken cancellationToken = default)
+    {
+        var rawGames = await _igdbClient.GetGamesByIdsAsync(ids, cancellationToken);
+
+        try
+        {
+            await UpsertLookupsAsync(rawGames, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to upsert IGDB lookup data for a game batch.");
+        }
+
+        return Ok(rawGames.Select(MapToDto).ToList());
+    }
+
     [HttpGet("cover/{imageId}")]
     [OutputCache(Duration = 86400)] // cover art for a given image_id never changes
     public async Task<IActionResult> GetCoverImage(string imageId, CancellationToken cancellationToken)

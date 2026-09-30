@@ -73,6 +73,17 @@ public class IgdbClientService
         return games.FirstOrDefault();
     }
 
+    // Used by the Favorites page - it only has a list of IGDB ids from our own
+    // DB, this resolves them to full game details in one round trip.
+    public async Task<List<IgdbGameDto>> GetGamesByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0) return [];
+
+        await EnsureAuthenticatedAsync(ct);
+        var body = $"fields {GameFields}; where id = ({string.Join(",", ids)}); limit {ids.Count};";
+        return await PostGamesQueryAsync(body, ct);
+    }
+
     private static string BuildGamesQueryBody(GameQueryParameters query)
     {
         var sb = new StringBuilder();
