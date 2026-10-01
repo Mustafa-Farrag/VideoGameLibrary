@@ -8,6 +8,9 @@ public class GameQueryParameters
     public int RatingCount { get; set; } = 50;
     public List<long> GenreIds { get; set; } = [];
     public List<long> PlatformIds { get; set; } = [];
+    public bool IncludeUnreleased { get; set; }
+    public int? FromYear { get; set; }
+    public int? ToYear { get; set; }
     public int PageNumber { get; set; } = 1;
     public int PageSize { get; set; } = 10;
 }

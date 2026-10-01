@@ -47,7 +47,7 @@
     </button>
 </div>
 
-@if (queryParams.GenreIds.Count > 0 || queryParams.PlatformIds.Count > 0)
+@if (queryParams.GenreIds.Count > 0 || queryParams.PlatformIds.Count > 0 || queryParams.FromYear.HasValue || queryParams.ToYear.HasValue)
 {
     <div class="flex flex-wrap gap-2 mb-4">
         @if (queryParams.GenreIds.Count > 0)
@@ -66,6 +66,17 @@
             <span class="inline-flex items-center gap-2 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 text-sm px-3 py-1">
                 Platform: @PlatformSummary
                 <button type="button" @onclick="ClearPlatforms" aria-label="Clear platform filter" class="hover:text-gray-950 dark:hover:text-white">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </span>
+        }
+        @if (queryParams.FromYear.HasValue || queryParams.ToYear.HasValue)
+        {
+            <span class="inline-flex items-center gap-2 rounded-full bg-purple-50 dark:bg-purple-900/40 text-purple-700 dark:text-purple-300 text-sm px-3 py-1">
+                Released: @DateRangeSummary
+                <button type="button" @onclick="ClearDateRange" aria-label="Clear date range filter" class="hover:text-purple-900 dark:hover:text-purple-100">
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" />
                     </svg>
@@ -144,14 +155,17 @@ else if (pagedResult != null && pagedResult.Items.Any())
         }
     </div>
 
-    <div class="flex justify-between items-center border-t border-gray-200 dark:border-gray-700 pt-4">
+    <div class="flex flex-wrap justify-between items-center gap-3 border-t border-gray-200 dark:border-gray-700 pt-4">
         <button class="rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100 dark:hover:bg-gray-700"
                 disabled="@(queryParams.PageNumber <= 1)" @onclick="PreviousPage">
             &laquo; Previous
         </button>
-        <span class="text-sm font-medium text-gray-600 dark:text-gray-400">
-            Page @queryParams.PageNumber of @TotalPages <span class="hidden sm:inline">(@pagedResult.TotalCount total items)</span>
-        </span>
+        <div class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400">
+            <span>Page</span>
+            <input type="number" min="1" max="@TotalPages" value="@queryParams.PageNumber" @onchange="OnJumpToPage"
+                   class="w-16 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-center px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+            <span>of @TotalPages</span>
+        </div>
         <button class="rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100 dark:hover:bg-gray-700"
                 disabled="@(queryParams.PageNumber >= TotalPages)" @onclick="NextPage">
             Next &raquo;
@@ -224,6 +238,34 @@ else
             </select>
         </div>
 
+        <div>
+            <label class="text-sm font-medium text-gray-700 dark:text-gray-300 block mb-1.5">Release year</label>
+            <div class="flex items-center gap-2">
+                <select class="flex-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        @bind="pendingFromYear">
+                    <option value="">From</option>
+                    @foreach (var year in AvailableYears)
+                    {
+                        <option value="@year">@year</option>
+                    }
+                </select>
+                <span class="text-gray-400 dark:text-gray-500">&ndash;</span>
+                <select class="flex-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                        @bind="pendingToYear">
+                    <option value="">To</option>
+                    @foreach (var year in AvailableYears)
+                    {
+                        <option value="@year">@year</option>
+                    }
+                </select>
+            </div>
+        </div>
+
+        <label class="flex items-center gap-2 text-sm text-gray-700 dark:text-gray-300">
+            <input type="checkbox" @bind="pendingIncludeUnreleased" />
+            Include upcoming / unreleased games
+        </label>
+
         <div class="mt-auto flex gap-2 pt-2">
             <button type="button" @onclick="ClearAllFilters"
                     class="flex-1 rounded-md border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
@@ -261,6 +303,9 @@ else
     private HashSet<long> pendingPlatformIds = [];
     private int pendingRatingCount;
     private string platformFilterText = string.Empty;
+    private bool pendingIncludeUnreleased;
+    private int? pendingFromYear;
+    private int? pendingToYear;
 
     [CascadingParameter]
     private Task<AuthenticationState>? AuthState { get; set; }
@@ -272,7 +317,20 @@ else
         ? 1
         : (int)Math.Ceiling((double)pagedResult.TotalCount / queryParams.PageSize);
 
-    private int ActiveFilterCount => queryParams.GenreIds.Count + queryParams.PlatformIds.Count;
+    private int ActiveFilterCount => queryParams.GenreIds.Count + queryParams.PlatformIds.Count
+        + (queryParams.FromYear.HasValue || queryParams.ToYear.HasValue ? 1 : 0)
+        + (queryParams.IncludeUnreleased ? 1 : 0);
+
+    private static IReadOnlyList<int> AvailableYears { get; } =
+        Enumerable.Range(1970, DateTime.UtcNow.Year + 3 - 1970 + 1).Reverse().ToList();
+
+    private string DateRangeSummary => (queryParams.FromYear, queryParams.ToYear) switch
+    {
+        ({ } from, { } to) => from == to ? $"{from}" : $"{from}–{to}",
+        ({ } from, null) => $"from {from}",
+        (null, { } to) => $"until {to}",
+        _ => ""
+    };
 
     private string GenreSummary => Summarize(queryParams.GenreIds, allGenres);
     private string PlatformSummary => Summarize(queryParams.PlatformIds, allPlatforms);
@@ -413,11 +471,27 @@ else
         }
     }
 
+    private async Task OnJumpToPage(ChangeEventArgs e)
+    {
+        if (int.TryParse(e.Value?.ToString(), out var page))
+        {
+            var clamped = Math.Clamp(page, 1, TotalPages);
+            if (clamped != queryParams.PageNumber)
+            {
+                queryParams.PageNumber = clamped;
+                await LoadDataAsync();
+            }
+        }
+    }
+
     private void OpenFilterPanel()
     {
         pendingGenreIds = [.. queryParams.GenreIds];
         pendingPlatformIds = [.. queryParams.PlatformIds];
         pendingRatingCount = queryParams.RatingCount;
+        pendingIncludeUnreleased = queryParams.IncludeUnreleased;
+        pendingFromYear = queryParams.FromYear;
+        pendingToYear = queryParams.ToYear;
         platformFilterText = string.Empty;
         isFilterPanelOpen = true;
     }
@@ -441,6 +515,9 @@ else
         queryParams.GenreIds = [.. pendingGenreIds];
         queryParams.PlatformIds = [.. pendingPlatformIds];
         queryParams.RatingCount = pendingRatingCount;
+        queryParams.IncludeUnreleased = pendingIncludeUnreleased;
+        queryParams.FromYear = pendingFromYear;
+        queryParams.ToYear = pendingToYear;
         queryParams.PageNumber = 1;
         isFilterPanelOpen = false;
         await LoadDataAsync();
@@ -451,8 +528,19 @@ else
         queryParams.GenreIds = [];
         queryParams.PlatformIds = [];
         queryParams.RatingCount = 50;
+        queryParams.IncludeUnreleased = false;
+        queryParams.FromYear = null;
+        queryParams.ToYear = null;
         queryParams.PageNumber = 1;
         isFilterPanelOpen = false;
+        await LoadDataAsync();
+    }
+
+    private async Task ClearDateRange()
+    {
+        queryParams.FromYear = null;
+        queryParams.ToYear = null;
+        queryParams.PageNumber = 1;
         await LoadDataAsync();
     }
 

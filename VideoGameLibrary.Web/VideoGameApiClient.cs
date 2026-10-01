@@ -23,6 +23,9 @@ public class VideoGameApiClient
             new("sortBy", parameters.SortBy),
             new("sortDescending", parameters.SortDescending.ToString().ToLowerInvariant()),
             new("ratingCount", parameters.RatingCount.ToString()),
+            new("includeUnreleased", parameters.IncludeUnreleased.ToString().ToLowerInvariant()),
+            new("fromYear", parameters.FromYear?.ToString()),
+            new("toYear", parameters.ToYear?.ToString()),
             new("pageNumber", parameters.PageNumber.ToString()),
             new("pageSize", parameters.PageSize.ToString())
         };

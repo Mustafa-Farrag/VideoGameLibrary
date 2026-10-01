@@ -134,7 +134,8 @@ public class IgdbClientService
     }
 
     // Central place for every `where` condition - the rating/rating_count quality
-    // filter plus whatever optional genre/platform filter the caller supplied.
+    // filter, the released-games-only default, the optional year range, and
+    // whatever genre/platform filter the caller supplied.
     // The rating clause is wrapped in its own parens so additional `&` conditions
     // AND onto the whole OR-group rather than just its last operand.
     private static string BuildWhereClause(GameQueryParameters query)
@@ -143,6 +144,24 @@ public class IgdbClientService
         {
             $"((rating_count >= {query.RatingCount} & rating != null) | (rating = null))"
         };
+
+        if (!query.IncludeUnreleased)
+        {
+            var nowUnix = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+            clauses.Add($"first_release_date != null & first_release_date <= {nowUnix}");
+        }
+
+        if (query.FromYear is { } fromYear)
+        {
+            var fromUnix = new DateTimeOffset(fromYear, 1, 1, 0, 0, 0, TimeSpan.Zero).ToUnixTimeSeconds();
+            clauses.Add($"first_release_date >= {fromUnix}");
+        }
+
+        if (query.ToYear is { } toYear)
+        {
+            var toUnix = new DateTimeOffset(toYear, 12, 31, 23, 59, 59, TimeSpan.Zero).ToUnixTimeSeconds();
+            clauses.Add($"first_release_date <= {toUnix}");
+        }
 
         if (query.GenreIds.Count > 0)
         {

@@ -14,7 +14,7 @@
 
 <div class="max-w-5xl mx-auto">
     <div class="mb-4">
-        <a href="/enhancedvideogames" class="inline-flex items-center gap-2 rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-100 dark:hover:bg-gray-700">
+        <a href="/videogames" class="inline-flex items-center gap-2 rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 shadow-sm hover:bg-gray-100 dark:hover:bg-gray-700">
             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
                 <path fill-rule="evenodd" d="M15 8a.5.5 0 0 0-.5-.5H2.707l3.147-3.146a.5.5 0 1 0-.708-.708l-4 4a.5.5 0 0 0 0 .708l4 4a.5.5 0 0 0 .708-.708L2.707 8.5H14.5A.5.5 0 0 0 15 8"/>
             </svg>
@@ -109,7 +109,7 @@
                                 <div class="flex flex-wrap gap-2">
                                     @foreach (var genre in game.Genres)
                                     {
-                                        <a href="@($"/enhancedvideogames?genreId={genre.Id}")"
+                                        <a href="@($"/videogames?genreId={genre.Id}")"
                                            class="rounded-full border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 text-sm px-3 py-1 hover:bg-blue-100 dark:hover:bg-blue-900/70">
                                             @genre.Name
                                         </a>
@@ -125,7 +125,7 @@
                                 <div class="flex flex-wrap gap-2">
                                     @foreach (var platform in game.Platforms)
                                     {
-                                        <a href="@($"/enhancedvideogames?platformId={platform.Id}")"
+                                        <a href="@($"/videogames?platformId={platform.Id}")"
                                            class="rounded-full border border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200 text-sm px-3 py-1 hover:bg-gray-200 dark:hover:bg-gray-600">
                                             @platform.Name
                                         </a>
@@ -322,7 +322,7 @@
         <div class="rounded-2xl border border-yellow-200 dark:border-yellow-900 bg-yellow-50 dark:bg-yellow-900/30 text-center p-10 my-4">
             <h4 class="text-lg font-bold text-yellow-800 dark:text-yellow-200 mb-2">Game Not Found</h4>
             <p class="text-yellow-700 dark:text-yellow-300 mb-4">We couldn't find details for the requested video game (ID: @Id).</p>
-            <a href="/enhancedvideogames" class="inline-block rounded-full bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 text-sm font-semibold">
+            <a href="/videogames" class="inline-block rounded-full bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 text-sm font-semibold">
                 Return to Video Games Library
             </a>
         </div>

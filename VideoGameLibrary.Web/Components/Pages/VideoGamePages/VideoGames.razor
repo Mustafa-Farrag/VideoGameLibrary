@@ -1,148 +1,17 @@
 @page "/videogames"
-@using Microsoft.AspNetCore.Components.QuickGrid
-@using VideoGameLibrary.Shared
-@using VideoGameLibrary.Web.Services
 @attribute [StreamRendering(true)]
 @attribute [OutputCache(Duration = 5)]
 
-@inject VideoGameApiClient videoGameApi
-
 <PageTitle>Video Games</PageTitle>
 
-<h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-4">All Video Games</h1>
-
-<div class="grid grid-cols-2 md:grid-cols-4 gap-3 mb-4">
-    <input type="text"
-           class="col-span-2 md:col-span-1 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-           placeholder="Search by name..."
-           @bind="queryParams.SearchTerm" @bind:event="oninput" @onkeyup="HandleSearch" />
-
-    <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @onchange="OnSortChanged">
-        <option value="id">Default Sort</option>
-        <option value="name">Sort by Name</option>
-        <option value="score">Sort by Rating</option>
-        <option value="date">Sort by Release Date</option>
-    </select>
-
-    <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @onchange="OnSortDirectionChanged">
-        <option value="true">Descending</option>
-        <option value="false">Ascending</option>
-    </select>
-
-    <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @onchange="OnPageSizeChanged">
-        <option value="10">10 per page</option>
-        <option value="20">20 per page</option>
-        <option value="50">50 per page</option>
-    </select>
-</div>
-
-@if (isLoading)
-{
-    <p class="text-gray-500 dark:text-gray-400 italic">Loading games...</p>
-}
-else if (pagedResult != null)
-{
-    <div class="overflow-x-auto rounded-lg border border-gray-200 dark:border-gray-700">
-        <QuickGrid Items="@pagedResult.Items.AsQueryable()" Class="w-full text-sm">
-            <PropertyColumn Property="@(g => g.Id)" Title="ID" />
-            <PropertyColumn Property="@(g => g.Title)" Title="Title" />
-            <PropertyColumn Property="@(g => g.Publisher)" Title="Publisher" />
-            <PropertyColumn Property="@(g => g.Developer)" Title="Developer" />
-            <PropertyColumn Property="@(g => g.ReleaseDate)" Title="Release Date" Format="yyyy-MM-dd" />
-            <PropertyColumn Property="@(g => g.Rating)" Title="Rating" />
-            <TemplateColumn Title="Platforms">
-                @string.Join(", ", context.Platforms.Select(p => p.Name))
-            </TemplateColumn>
-            <TemplateColumn Title="Genres">
-                @string.Join(", ", context.Genres.Select(g => g.Name))
-            </TemplateColumn>
-        </QuickGrid>
-    </div>
-
-    <div class="flex justify-between items-center mt-4">
-        <button class="rounded-md bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-200 dark:hover:bg-gray-600"
-                disabled="@(queryParams.PageNumber <= 1)" @onclick="PreviousPage">Previous</button>
-        <span class="text-sm text-gray-600 dark:text-gray-400">Page @queryParams.PageNumber of @TotalPages (@pagedResult.TotalCount total items)</span>
-        <button class="rounded-md bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-200 px-4 py-2 text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-200 dark:hover:bg-gray-600"
-                disabled="@(queryParams.PageNumber >= TotalPages)" @onclick="NextPage">Next</button>
-    </div>
-}
+<GameBrowser Title="All Video Games" GenreId="GenreId" PlatformId="PlatformId" />
 
 @code {
-    private PagedResult<VideoGameDto>? pagedResult;
-    private GameQueryParameters queryParams = new() { PageSize = 10, SortDescending = true };
-    private bool isLoading = true;
+    [SupplyParameterFromQuery(Name = "genreId")]
+    [Parameter]
+    public long? GenreId { get; set; }
 
-    private int TotalPages => pagedResult == null || pagedResult.TotalCount == 0
-        ? 1
-        : (int)Math.Ceiling((double)pagedResult.TotalCount / queryParams.PageSize);
-
-    protected override async Task OnInitializedAsync()
-    {
-        await LoadDataAsync();
-    }
-
-    private async Task LoadDataAsync()
-    {
-        isLoading = true;
-        pagedResult = await videoGameApi.GetVideoGamesAsync(queryParams);
-        isLoading = false;
-    }
-
-    private async Task HandleSearch(KeyboardEventArgs e)
-    {
-        if (e.Key == "Enter")
-        {
-            queryParams.PageNumber = 1;
-            await LoadDataAsync();
-        }
-    }
-
-    private async Task OnSortChanged(ChangeEventArgs e)
-    {
-        queryParams.SortBy = e.Value?.ToString();
-        queryParams.PageNumber = 1;
-        await LoadDataAsync();
-    }
-
-    private async Task OnSortDirectionChanged(ChangeEventArgs e)
-    {
-        if (bool.TryParse(e.Value?.ToString(), out bool isDescending))
-        {
-            queryParams.SortDescending = isDescending;
-            queryParams.PageNumber = 1;
-            await LoadDataAsync();
-        }
-    }
-
-    private async Task OnPageSizeChanged(ChangeEventArgs e)
-    {
-        if (int.TryParse(e.Value?.ToString(), out int newSize))
-        {
-            queryParams.PageSize = newSize;
-            queryParams.PageNumber = 1; // Reset to page 1 to prevent out-of-bounds page numbers
-            await LoadDataAsync();
-        }
-    }
-
-    private async Task NextPage()
-    {
-        if (queryParams.PageNumber < TotalPages)
-        {
-            queryParams.PageNumber++;
-            await LoadDataAsync();
-        }
-    }
-
-    private async Task PreviousPage()
-    {
-        if (queryParams.PageNumber > 1)
-        {
-            queryParams.PageNumber--;
-            await LoadDataAsync();
-        }
-    }
+    [SupplyParameterFromQuery(Name = "platformId")]
+    [Parameter]
+    public long? PlatformId { get; set; }
 }
