@@ -5,8 +5,24 @@ using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.ApiService.Services.IGDB;
 
+/// <summary>
+/// Service responsible for communicating with the external Internet Game Database (IGDB) REST API.
+/// </summary>
+/// <remarks>
+/// This service handles:
+/// <list type="bullet">
+///   <item><description>OAuth2 authentication with Twitch using client credentials and caching the access token.</description></item>
+///   <item><description>Constructing Apicalypse query syntax used by IGDB to filter, sort, and paginate games.</description></item>
+///   <item><description>Downloading binary cover images from the IGDB image CDN.</description></item>
+///   <item><description>Retrieving lookup lists for genres and gaming platforms.</description></item>
+/// </list>
+/// </remarks>
 public class IgdbClientService
 {
+    /// <summary>
+    /// Comma-separated list of IGDB field paths to include in game query responses.
+    /// Requesting only necessary fields keeps network payloads compact and fast.
+    /// </summary>
     private const string GameFields =
         "id, name, summary, rating, rating_count, first_release_date, cover.image_id, " +
         "genres.id, genres.name, platforms.id, platforms.name, " +
@@ -16,9 +32,18 @@ public class IgdbClientService
     private readonly HttpClient _httpClient;
     private readonly IConfiguration _config;
     private readonly ILogger<IgdbClientService> _logger;
-    private string? _accessToken;
-    private DateTime _tokenExpiry = DateTime.MinValue;
 
+    // Cached OAuth token state shared across requests
+    private static string? _accessToken;
+    private static DateTime _tokenExpiry = DateTime.MinValue;
+    private static readonly SemaphoreSlim _tokenLock = new(1, 1);
+
+    /// <summary>
+    /// Initializes a new instance of <see cref="IgdbClientService"/>.
+    /// </summary>
+    /// <param name="httpClient">The configured HTTP client for making web requests.</param>
+    /// <param name="config">Configuration source to access IGDB ClientId and ClientSecret keys.</param>
+    /// <param name="logger">Logger instance to record events like token refreshes.</param>
     public IgdbClientService(HttpClient httpClient, IConfiguration config, ILogger<IgdbClientService> logger)
     {
         _httpClient = httpClient;
@@ -26,45 +51,84 @@ public class IgdbClientService
         _logger = logger;
     }
 
+    /// <summary>
+    /// Checks whether the cached Twitch OAuth access token exists and has not yet expired.
+    /// </summary>
+    private static bool TokenIsValid() =>
+        !string.IsNullOrEmpty(_accessToken) && DateTime.UtcNow < _tokenExpiry;
+
+    /// <summary>
+    /// Ensures that a valid Twitch OAuth access token is available before making any IGDB API calls.
+    /// Refreshes the token via HTTP POST if it is missing or expired, using a semaphore lock for thread safety.
+    /// </summary>
+    /// <param name="ct">A cancellation token to cancel the operation.</param>
     private async Task EnsureAuthenticatedAsync(CancellationToken ct)
     {
-        if (!string.IsNullOrEmpty(_accessToken) && DateTime.UtcNow < _tokenExpiry)
+        if (TokenIsValid())
             return;
 
-        var clientId = _config["IGDB:ClientId"];
-        var clientSecret = _config["IGDB:ClientSecret"];
-
-        var tokenParams = new Dictionary<string, string>
+        // Ensure only one thread at a time performs the token refresh
+        await _tokenLock.WaitAsync(ct);
+        try
         {
-            ["client_id"] = clientId!,
-            ["client_secret"] = clientSecret!,
-            ["grant_type"] = "client_credentials"
-        };
+            // Double-check after acquiring the lock in case another thread just completed the refresh
+            if (TokenIsValid())
+                return;
 
-        using var content = new FormUrlEncodedContent(tokenParams);
-        var response = await _httpClient.PostAsync("https://id.twitch.tv/oauth2/token", content, ct);
+            var clientId = _config["IGDB:ClientId"];
+            var clientSecret = _config["IGDB:ClientSecret"];
 
-        response.EnsureSuccessStatusCode();
+            var tokenParams = new Dictionary<string, string>
+            {
+                ["client_id"] = clientId!,
+                ["client_secret"] = clientSecret!,
+                ["grant_type"] = "client_credentials"
+            };
 
-        var tokenData = await response.Content.ReadFromJsonAsync<TwitchTokenResponse>(cancellationToken: ct);
+            using var content = new FormUrlEncodedContent(tokenParams);
+            var response = await _httpClient.PostAsync("https://id.twitch.tv/oauth2/token", content, ct);
 
-        _accessToken = tokenData!.AccessToken;
-        _tokenExpiry = DateTime.UtcNow.AddSeconds(tokenData.ExpiresIn - 60);
+            response.EnsureSuccessStatusCode();
 
-        _logger.LogInformation("Successfully refreshed IGDB OAuth Access Token.");
+            var tokenData = await response.Content.ReadFromJsonAsync<TwitchTokenResponse>(cancellationToken: ct);
+
+            _accessToken = tokenData!.AccessToken;
+            // Subtract 60 seconds buffer to refresh slightly before hard expiry
+            _tokenExpiry = DateTime.UtcNow.AddSeconds(tokenData.ExpiresIn - 60);
+
+            _logger.LogInformation("Successfully refreshed IGDB OAuth Access Token.");
+        }
+        finally
+        {
+            _tokenLock.Release();
+        }
     }
 
+    /// <summary>
+    /// Searches games in IGDB matching query criteria and simultaneously counts the total matching games.
+    /// </summary>
+    /// <param name="query">Filtering, sorting, search keyword, and pagination parameters.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A tuple containing the page of game objects and the total count of matches.</returns>
     public async Task<(List<IgdbGameDto> Games, int TotalCount)> SearchGamesAsync(
         GameQueryParameters query, CancellationToken ct = default)
     {
         await EnsureAuthenticatedAsync(ct);
 
-        var games = await PostGamesQueryAsync(BuildGamesQueryBody(query), ct);
-        var totalCount = await PostGamesCountAsync(BuildGamesCountBody(query), ct);
+        // Fetch games list and total count concurrently in parallel for better performance
+        var gamesTask = PostGamesQueryAsync(BuildGamesQueryBody(query), ct);
+        var countTask = PostGamesCountAsync(BuildGamesCountBody(query), ct);
+        await Task.WhenAll(gamesTask, countTask);
 
-        return (games, totalCount);
+        return (gamesTask.Result, countTask.Result);
     }
 
+    /// <summary>
+    /// Fetches full details for a single game from IGDB by its unique ID.
+    /// </summary>
+    /// <param name="id">The IGDB game identifier.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The game details if found, or null.</returns>
     public async Task<IgdbGameDto?> GetGameByIdAsync(long id, CancellationToken ct = default)
     {
         await EnsureAuthenticatedAsync(ct);
@@ -73,8 +137,12 @@ public class IgdbClientService
         return games.FirstOrDefault();
     }
 
-    // Used by the Favorites page - it only has a list of IGDB ids from our own
-    // DB, this resolves them to full game details in one round trip.
+    /// <summary>
+    /// Fetches full details for multiple games by their IDs in a single batch request.
+    /// </summary>
+    /// <param name="ids">Collection of IGDB game IDs.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>List of matching game records.</returns>
     public async Task<List<IgdbGameDto>> GetGamesByIdsAsync(IReadOnlyCollection<long> ids, CancellationToken ct = default)
     {
         if (ids.Count == 0) return [];
@@ -84,6 +152,9 @@ public class IgdbClientService
         return await PostGamesQueryAsync(body, ct);
     }
 
+    /// <summary>
+    /// Translates our high-level <see cref="GameQueryParameters"/> into the Apicalypse text query language expected by IGDB.
+    /// </summary>
     private static string BuildGamesQueryBody(GameQueryParameters query)
     {
         var sb = new StringBuilder();
@@ -98,8 +169,7 @@ public class IgdbClientService
 
         sb.Append(BuildWhereClause(query));
 
-        // IGDB rejects `sort` together with `search` (406) - search results are
-        // always ordered by relevancy, so sort is simply skipped while searching.
+        // When doing full-text search, IGDB enforces its own relevance sorting; explicit sort is only used when not searching
         if (!isSearching)
         {
             var sortField = query.SortBy?.ToLowerInvariant() switch
@@ -112,12 +182,16 @@ public class IgdbClientService
             sb.Append($"sort {sortField} {(query.SortDescending ? "desc" : "asc")}; ");
         }
 
+        // Calculate pagination offset: (Page 1 -> offset 0, Page 2 -> offset 10, etc.)
         var offset = (query.PageNumber - 1) * query.PageSize;
         sb.Append($"limit {query.PageSize}; offset {offset};");
 
         return sb.ToString();
     }
 
+    /// <summary>
+    /// Builds the Apicalypse query body used for counting total matching results.
+    /// </summary>
     private static string BuildGamesCountBody(GameQueryParameters query)
     {
         var sb = new StringBuilder();
@@ -133,15 +207,14 @@ public class IgdbClientService
         return sb.ToString();
     }
 
-    // Central place for every `where` condition - the rating/rating_count quality
-    // filter, the released-games-only default, the optional year range, and
-    // whatever genre/platform filter the caller supplied.
-    // The rating clause is wrapped in its own parens so additional `&` conditions
-    // AND onto the whole OR-group rather than just its last operand.
+    /// <summary>
+    /// Constructs the Apicalypse 'where' filter expression based on minimum ratings, release dates, genres, and platforms.
+    /// </summary>
     private static string BuildWhereClause(GameQueryParameters query)
     {
         var clauses = new List<string>
         {
+            // Only include games with either at least X reviews or unrated games
             $"((rating_count >= {query.RatingCount} & rating != null) | (rating = null))"
         };
 
@@ -176,8 +249,14 @@ public class IgdbClientService
         return $"where {string.Join(" & ", clauses)}; ";
     }
 
+    /// <summary>
+    /// Escapes double quotes in user input to prevent query syntax injection into IGDB Apicalypse statements.
+    /// </summary>
     private static string EscapeApicalypse(string value) => value.Replace("\"", "\\\"");
 
+    /// <summary>
+    /// Sends an HTTP POST containing an Apicalypse query body to the IGDB games endpoint.
+    /// </summary>
     private async Task<List<IgdbGameDto>> PostGamesQueryAsync(string body, CancellationToken ct)
     {
         var clientId = _config["IGDB:ClientId"];
@@ -193,6 +272,9 @@ public class IgdbClientService
         return await response.Content.ReadFromJsonAsync<List<IgdbGameDto>>(cancellationToken: ct) ?? [];
     }
 
+    /// <summary>
+    /// Sends an HTTP POST containing an Apicalypse query body to the IGDB games/count endpoint.
+    /// </summary>
     private async Task<int> PostGamesCountAsync(string body, CancellationToken ct)
     {
         var clientId = _config["IGDB:ClientId"];
@@ -209,6 +291,9 @@ public class IgdbClientService
         return result?.Count ?? 0;
     }
 
+    /// <summary>
+    /// Fetches lookup items (such as genres or platforms) from IGDB in bulk.
+    /// </summary>
     private async Task<List<IgdbLookupDto>> FetchIgdbLookupsAsync(string endpoint, CancellationToken ct)
     {
         await EnsureAuthenticatedAsync(ct);
@@ -229,12 +314,24 @@ public class IgdbClientService
         return data ?? [];
     }
 
+    /// <summary>
+    /// Retrieves all game genres from IGDB.
+    /// </summary>
     public Task<List<IgdbLookupDto>> GetGenresAsync(CancellationToken ct = default)
         => FetchIgdbLookupsAsync("genres", ct);
 
+    /// <summary>
+    /// Retrieves all gaming platforms from IGDB.
+    /// </summary>
     public Task<List<IgdbLookupDto>> GetPlatformsAsync(CancellationToken ct = default)
         => FetchIgdbLookupsAsync("platforms", ct);
 
+    /// <summary>
+    /// Downloads a game's cover image bytes directly from the IGDB image CDN.
+    /// </summary>
+    /// <param name="imageId">The IGDB image ID (e.g. "co2lbd").</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A tuple of byte array and HTTP content-type (e.g. "image/jpeg"), or null if unavailable.</returns>
     public async Task<(byte[] Bytes, string ContentType)?> GetCoverImageAsync(string imageId, CancellationToken ct = default)
     {
         var cdnUrl = $"https://images.igdb.com/igdb/image/upload/t_cover_big/{imageId}.jpg";

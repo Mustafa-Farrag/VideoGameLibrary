@@ -404,23 +404,22 @@
         editingCommentId = null;
         confirmDeleteId = null;
 
-        await LoadGameAsync();
-
         if (AuthState is not null)
         {
             var authState = await AuthState;
             userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (userId is not null)
-            {
-                isFavorited = await videoGameApi.IsFavoriteAsync(userId, Id);
-            }
         }
 
-        // Everyone sees the community score; MyScore is only populated when userId is set.
-        ratingSummary = await videoGameApi.GetRatingSummaryAsync(userId, Id);
-        pendingScore = ratingSummary.MyScore ?? 50;
+        var gameTask = LoadGameAsync();
+        var favoriteTask = userId is not null ? videoGameApi.IsFavoriteAsync(userId, Id) : Task.FromResult(false);
+        var ratingTask = videoGameApi.GetRatingSummaryAsync(userId, Id);
+        var commentsTask = LoadCommentsAsync();
 
-        await LoadCommentsAsync();
+        await Task.WhenAll(gameTask, favoriteTask, ratingTask, commentsTask);
+
+        isFavorited = favoriteTask.Result;
+        ratingSummary = ratingTask.Result;
+        pendingScore = ratingSummary.MyScore ?? 50;
     }
 
     private async Task LoadGameAsync()
@@ -449,8 +448,6 @@
         SyncOwnCommentScores();
     }
 
-    // The "Rated N" chip on your own comments should follow your current rating
-    // without reloading (and resetting the pagination of) the whole comment list.
     private void SyncOwnCommentScores()
     {
         for (var i = 0; i < comments.Count; i++)
@@ -486,7 +483,6 @@
         comments = [.. page.Items];
         commentTotal = page.TotalCount;
 
-        // Reset the cache so usernames are always the current ones, not a stale rename.
         userNames = [];
         await ResolveUserNamesAsync(comments);
     }
@@ -499,7 +495,6 @@
         var page = await videoGameApi.GetCommentsAsync(userId, Id, commentPage + 1, CommentPageSize);
         commentPage++;
 
-        // Newer comments posted meanwhile shift the pages down, so drop repeats.
         var existingIds = comments.Select(c => c.Id).ToHashSet();
         var fresh = page.Items.Where(c => !existingIds.Contains(c.Id)).ToList();
 

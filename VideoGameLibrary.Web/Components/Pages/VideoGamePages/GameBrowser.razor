@@ -14,11 +14,10 @@
            @bind="queryParams.SearchTerm" @bind:event="oninput" @onkeyup="HandleSearch" />
 
     <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @onchange="OnSortChanged">
-        <option value="id">Default Sort</option>
-        <option value="name">Sort by Name</option>
-        <option value="score">Sort by Rating</option>
+            value="@queryParams.SortBy" @onchange="OnSortChanged">
         <option value="date">Sort by Release Date</option>
+        <option value="score">Sort by Rating</option>
+        <option value="name">Sort by Name</option>
     </select>
 
     <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
@@ -163,7 +162,7 @@ else if (pagedResult != null && pagedResult.Items.Any())
         <div class="flex items-center gap-2 text-sm font-medium text-gray-600 dark:text-gray-400">
             <span>Page</span>
             <input type="number" min="1" max="@TotalPages" value="@queryParams.PageNumber" @onchange="OnJumpToPage"
-                   class="w-16 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-center px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+                   class="w-16 rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-center px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none" />
             <span>of @TotalPages</span>
         </div>
         <button class="rounded-full border border-gray-300 dark:border-gray-600 px-4 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100 dark:hover:bg-gray-700"
@@ -280,9 +279,6 @@ else
 }
 
 @code {
-    // Fixed for the lifetime of this instance - the page hosting this component
-    // sets these once (e.g. GenreGames.razor pins GenreId), the filter panel
-    // lets the user add more on top of whatever was pinned.
     [Parameter]
     public string Title { get; set; } = "All Video Games";
 
@@ -293,7 +289,7 @@ else
     public long? PlatformId { get; set; }
 
     private PagedResult<VideoGameDto>? pagedResult;
-    private GameQueryParameters queryParams = new() { PageSize = 10, SortDescending = true };
+    private GameQueryParameters queryParams = new() { PageSize = 10, SortBy = "date", SortDescending = true };
     private bool isLoading = true;
 
     private List<LookupItemDto> allGenres = [];
@@ -370,37 +366,40 @@ else
 
     protected override async Task OnInitializedAsync()
     {
-        var genresTask = videoGameApi.GetGenresAsync();
-        var platformsTask = videoGameApi.GetPlatformsAsync();
-        await Task.WhenAll(genresTask, platformsTask);
-
-        allGenres = genresTask.Result;
-        allPlatforms = platformsTask.Result;
+        previousGenreId = GenreId;
+        previousPlatformId = PlatformId;
+        queryParams.GenreIds = GenreId.HasValue ? [GenreId.Value] : [];
+        queryParams.PlatformIds = PlatformId.HasValue ? [PlatformId.Value] : [];
 
         if (AuthState is not null)
         {
             var authState = await AuthState;
             userId = authState.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
-            if (userId is not null)
-            {
-                favoriteIds = [.. await videoGameApi.GetFavoriteIdsAsync(userId)];
-            }
         }
+
+        isLoading = true;
+        var genresTask = videoGameApi.GetGenresAsync();
+        var platformsTask = videoGameApi.GetPlatformsAsync();
+        var favoritesTask = userId is not null ? videoGameApi.GetFavoriteIdsAsync(userId) : Task.FromResult(new List<long>());
+        var gamesTask = videoGameApi.GetVideoGamesAsync(queryParams);
+
+        await Task.WhenAll(genresTask, platformsTask, favoritesTask, gamesTask);
+
+        allGenres = genresTask.Result;
+        allPlatforms = platformsTask.Result;
+        favoriteIds = [.. favoritesTask.Result];
+        pagedResult = gamesTask.Result;
+        isLoading = false;
     }
 
-    // Handles both the first load and subsequent navigations that land on the
-    // same live GameBrowser instance with a different genreId/platformId in the
-    // URL (e.g. clicking a different genre badge while already on this page).
-    private bool initialLoadDone;
     private long? previousGenreId;
     private long? previousPlatformId;
 
     protected override async Task OnParametersSetAsync()
     {
         var filtersChanged = GenreId != previousGenreId || PlatformId != previousPlatformId;
-        if (!initialLoadDone || filtersChanged)
+        if (filtersChanged)
         {
-            initialLoadDone = true;
             previousGenreId = GenreId;
             previousPlatformId = PlatformId;
             queryParams.GenreIds = GenreId.HasValue ? [GenreId.Value] : [];

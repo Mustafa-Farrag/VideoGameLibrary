@@ -1,28 +1,17 @@
 ﻿<!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="@(IsDarkTheme ? "dark" : null)">
 
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/" />
 
-    <!-- Blocking: applies saved theme before first paint, avoids a flash of the wrong theme. -->
-    <script>
-        (function () {
-            var stored = localStorage.getItem('theme');
-            var prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
-            if (stored === 'dark' || (!stored && prefersDark)) {
-                document.documentElement.classList.add('dark');
-            }
-        })();
-    </script>
+    <script src="js/layoutInterop.js"></script>
 
     <script src="https://cdn.tailwindcss.com"></script>
     <script>
         tailwind.config = { darkMode: 'class' };
     </script>
-
-    <script src="js/layoutInterop.js"></script>
 
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["VideoGameLibrary.Web.styles.css"]" />
@@ -42,9 +31,8 @@
     [CascadingParameter]
     private HttpContext HttpContext { get; set; } = default!;
 
-    // Pages marked [ExcludeFromInteractiveRouting] (Login/Register) must render
-    // statically so Identity can write the auth cookie on a normal HTTP response.
-    // AcceptsInteractiveRouting() is what actually honors that attribute.
+    private bool IsDarkTheme => HttpContext.Request.Cookies["theme"] == "dark";
+
     private IComponentRenderMode? PageRenderMode =>
         HttpContext.AcceptsInteractiveRouting() ? InteractiveServer : null;
 }

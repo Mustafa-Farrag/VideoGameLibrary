@@ -9,6 +9,18 @@ using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.ApiService.Controllers;
 
+/// <summary>
+/// Main API controller for querying video games, viewing game details, batch queries, and serving cover art.
+/// </summary>
+/// <remarks>
+/// Acts as an intelligent bridge between the client application and the external IGDB API:
+/// <list type="bullet">
+///   <item><description>Translates incoming <see cref="GameQueryParameters"/> into IGDB Apicalypse queries.</description></item>
+///   <item><description>Synchronizes and "upserts" newly encountered genres, platforms, publishers, and developers into SQL Server.</description></item>
+///   <item><description>Caches binary cover art locally so images load instantly without repeatedly hitting IGDB CDN.</description></item>
+///   <item><description>Uses ASP.NET Core Output Caching to serve repeated searches and details from cache.</description></item>
+/// </list>
+/// </remarks>
 [ApiController]
 [Route("[controller]")]
 public class VideoGameController : ControllerBase
@@ -17,6 +29,12 @@ public class VideoGameController : ControllerBase
     private readonly IgdbClientService _igdbClient;
     private readonly ILogger<VideoGameController> _logger;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="VideoGameController"/>.
+    /// </summary>
+    /// <param name="context">Database context for local lookups and cover image caching.</param>
+    /// <param name="igdbClient">Service for communicating with the external IGDB API.</param>
+    /// <param name="logger">Logger for capturing diagnostic messages and warnings.</param>
     public VideoGameController(
         VideoGamesLibraryContext context,
         IgdbClientService igdbClient,
@@ -27,19 +45,22 @@ public class VideoGameController : ControllerBase
         _logger = logger;
     }
 
+    /// <summary>
+    /// Searches and filters video games based on query parameters such as keyword, genre, platform, date range, and sorting.
+    /// </summary>
+    /// <param name="query">Filtering, sorting, and pagination options.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A paginated list of video game DTOs.</returns>
     [HttpGet]
-    // Response itself is still safe to cache - this endpoint no longer writes game
-    // data anywhere. The lookup upsert below is a separate, idempotent side effect.
     [OutputCache(Duration = 300, VaryByQueryKeys = new[] { "*" })]
     public async Task<ActionResult<PagedResult<VideoGameDto>>> GetVideoGames(
         [FromQuery] GameQueryParameters query,
         CancellationToken cancellationToken = default)
     {
+        // Query IGDB for games and total count matching criteria
         var (rawGames, totalCount) = await _igdbClient.SearchGamesAsync(query, cancellationToken);
 
-        // Best-effort local cache of genres/platforms/companies seen in this result set.
-        // Never blocks the response - if IGDB is reachable but the DB write fails,
-        // the caller still gets their results.
+        // Opportunistically save new genres, platforms, and companies discovered in the results
         try
         {
             await UpsertLookupsAsync(rawGames, cancellationToken);
@@ -49,6 +70,7 @@ public class VideoGameController : ControllerBase
             _logger.LogWarning(ex, "Failed to upsert IGDB lookup data.");
         }
 
+        // Transform raw IGDB responses into clean DTOs for the client
         var dtos = rawGames.Select(MapToDto).ToList();
 
         return Ok(new PagedResult<VideoGameDto>
@@ -60,6 +82,12 @@ public class VideoGameController : ControllerBase
         });
     }
 
+    /// <summary>
+    /// Gets full details for a single video game by its ID.
+    /// </summary>
+    /// <param name="id">The IGDB game identifier.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Game details DTO, or HTTP 404 Not Found if missing.</returns>
     [HttpGet("{id:long}")]
     [OutputCache(Duration = 300, VaryByQueryKeys = new[] { "id" })]
     public async Task<ActionResult<VideoGameDto>> GetVideoGameById(long id, CancellationToken cancellationToken = default)
@@ -83,6 +111,13 @@ public class VideoGameController : ControllerBase
         return Ok(dto);
     }
 
+    /// <summary>
+    /// Retrieves game details for a batch of multiple game IDs in a single call.
+    /// Used by the frontend to efficiently load favorites without sending dozens of individual HTTP requests.
+    /// </summary>
+    /// <param name="ids">List of IGDB game IDs.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A list of video game DTOs.</returns>
     [HttpGet("batch")]
     public async Task<ActionResult<List<VideoGameDto>>> GetVideoGamesBatch(
         [FromQuery] List<long> ids, CancellationToken cancellationToken = default)
@@ -101,16 +136,25 @@ public class VideoGameController : ControllerBase
         return Ok(rawGames.Select(MapToDto).ToList());
     }
 
+    /// <summary>
+    /// Retrieves cover image binary bytes for a game, checking the local SQL database cache first
+    /// before falling back to downloading from the IGDB CDN.
+    /// </summary>
+    /// <param name="imageId">The alphanumeric image ID from IGDB (e.g., "co2lbd").</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The image binary file with appropriate MIME Content-Type, or HTTP 404 Not Found.</returns>
     [HttpGet("cover/{imageId}")]
-    [OutputCache(Duration = 86400)] // cover art for a given image_id never changes
+    [OutputCache(Duration = 86400)]
     public async Task<IActionResult> GetCoverImage(string imageId, CancellationToken cancellationToken)
     {
+        // 1. Check local database cache first
         var cached = await _context.CoverImages.FindAsync([imageId], cancellationToken);
         if (cached is not null)
         {
             return File(cached.Data, cached.ContentType);
         }
 
+        // 2. Fall back to downloading from IGDB CDN
         var coverResult = await _igdbClient.GetCoverImageAsync(imageId, cancellationToken);
         if (coverResult is null)
         {
@@ -119,6 +163,7 @@ public class VideoGameController : ControllerBase
 
         var (bytes, contentType) = coverResult.Value;
 
+        // 3. Persist downloaded image bytes into local database cache for future requests
         try
         {
             _context.CoverImages.Add(new CoverImage { ImageId = imageId, Data = bytes, ContentType = contentType });
@@ -126,12 +171,15 @@ public class VideoGameController : ControllerBase
         }
         catch (DbUpdateException)
         {
-            // A concurrent request cached the same image_id first - fine, we still have the bytes.
+            // Another concurrent request cached the same image first; safe to ignore
         }
 
         return File(bytes, contentType);
     }
 
+    /// <summary>
+    /// Maps a raw IGDB response object to our application's clean <see cref="VideoGameDto"/>.
+    /// </summary>
     private static VideoGameDto MapToDto(IgdbGameDto raw)
     {
         var publisher = raw.InvolvedCompanies?.FirstOrDefault(c => c.Publisher)?.Company?.Name;
@@ -156,6 +204,10 @@ public class VideoGameController : ControllerBase
         };
     }
 
+    /// <summary>
+    /// Inspects games received from IGDB and inserts any new genres, platforms, publishers,
+    /// and developers into local SQL Server tables if they aren't already present.
+    /// </summary>
     private async Task UpsertLookupsAsync(List<IgdbGameDto> rawGames, CancellationToken ct)
     {
         var genreIds = rawGames.SelectMany(g => g.Genres ?? []).Select(g => g.Id).Distinct().ToList();
@@ -166,6 +218,7 @@ public class VideoGameController : ControllerBase
             .DistinctBy(c => c.Company!.Id)
             .ToList();
 
+        // 1. Sync genres
         var existingGenreIds = await _context.Genres
             .Where(g => genreIds.Contains(g.IgdbId))
             .Select(g => g.IgdbId)
@@ -179,6 +232,7 @@ public class VideoGameController : ControllerBase
             }
         }
 
+        // 2. Sync platforms
         var existingPlatformIds = await _context.Platforms
             .Where(p => platformIds.Contains(p.IgdbId))
             .Select(p => p.IgdbId)
@@ -192,6 +246,7 @@ public class VideoGameController : ControllerBase
             }
         }
 
+        // 3. Sync publishers and developers
         var companyIds = companies.Select(c => c.Company!.Id).ToList();
 
         var existingPublisherIds = await _context.Publishers
@@ -225,8 +280,7 @@ public class VideoGameController : ControllerBase
         }
         catch (DbUpdateException)
         {
-            // A concurrent request inserted the same lookup row(s) first (unique index
-            // collision on Name/IgdbId) - the data's there either way, safe to ignore.
+            // Concurrent inserts collision on unique constraint - data exists either way, safe to ignore
         }
     }
 }

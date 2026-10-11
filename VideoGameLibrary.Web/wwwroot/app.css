@@ -1,5 +1,24 @@
+/* Plain CSS on purpose (not Tailwind): this is a normal blocking <link>, so it
+   applies from the very first paint of a hard navigation, before the Tailwind
+   CDN script has generated its styles. */
+
 html, body {
     height: 100%;
+    margin: 0;
+    /* The app shell scrolls inside <main>, never the document itself - so the
+       document can never be offset or scrolled out from under the layout. */
+    overflow: hidden;
+}
+
+/* Paint the canvas the right colour immediately, so nothing behind the layout
+   (e.g. a strip above it during a reload) ever shows through as black/white. */
+html {
+    background-color: #ffffff;
+}
+
+html.dark {
+    background-color: #111827;
+    color-scheme: dark;
 }
 
 #blazor-error-ui.show {

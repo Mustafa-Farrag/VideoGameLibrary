@@ -1,4 +1,4 @@
-﻿using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using VideoGameLibrary.ApiService.Data;
 using VideoGameLibrary.ApiService.Models;
@@ -6,9 +6,13 @@ using VideoGameLibrary.Shared;
 
 namespace VideoGameLibrary.ApiService.Controllers;
 
-// Same trust model as FavoriteController: ApiService is internal-only, so it
-// trusts the X-User-Id header Web attaches after validating the Identity cookie.
-// Not output-cached - the response includes the caller's own score.
+/// <summary>
+/// API controller handling community scores and ratings for video games.
+/// </summary>
+/// <remarks>
+/// Supports calculating the average rating, counting total votes, computing score breakdown buckets
+/// (e.g., 81-100, 61-80, etc.), and allowing authenticated users to submit or clear their personal score.
+/// </remarks>
 [ApiController]
 [Route("rating")]
 public class RatingController : ControllerBase
@@ -18,23 +22,35 @@ public class RatingController : ControllerBase
 
     private readonly VideoGamesLibraryContext _context;
 
+    /// <summary>
+    /// Initializes a new instance of <see cref="RatingController"/>.
+    /// </summary>
+    /// <param name="context">The database context for managing ratings.</param>
     public RatingController(VideoGamesLibraryContext context)
     {
         _context = context;
     }
 
+    /// <summary>
+    /// Extracts the caller's unique user ID from the <c>X-User-Id</c> header.
+    /// </summary>
     private bool TryGetUserId(out string userId)
     {
         userId = Request.Headers["X-User-Id"].ToString();
         return !string.IsNullOrWhiteSpace(userId);
     }
 
+    /// <summary>
+    /// Retrieves the community rating summary for a specific game, including the average score,
+    /// total votes, score distribution histogram, and the current user's rating (if logged in).
+    /// </summary>
+    /// <param name="gameId">The IGDB ID of the video game.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A <see cref="RatingSummaryDto"/> containing aggregated score metrics.</returns>
     [HttpGet("{gameId:long}")]
     public async Task<ActionResult<RatingSummaryDto>> GetSummary(long gameId, CancellationToken cancellationToken)
     {
-        // Fetched once and bucketed in memory - counts here are small enough (a
-        // hobby project's per-game rating volume) that this beats three separate
-        // round trips or a fragile EF-to-SQL CASE translation for the buckets.
+        // Fetch all scores for this game from the database
         var scores = await _context.Ratings
             .Where(r => r.IgdbGameId == gameId)
             .Select(r => r.Score)
@@ -43,6 +59,7 @@ public class RatingController : ControllerBase
         var count = scores.Count;
         double? average = count == 0 ? null : scores.Average();
 
+        // Categorize ratings into 5 standard score buckets for the visual histogram
         var distribution = new List<RatingBucketDto>
         {
             new("81-100", scores.Count(s => s >= 81)),
@@ -52,6 +69,7 @@ public class RatingController : ControllerBase
             new("1-20", scores.Count(s => s <= 20)),
         };
 
+        // If the request came from an authenticated user, look up their own rating for this game
         int? myScore = null;
         if (TryGetUserId(out var userId))
         {
@@ -64,6 +82,13 @@ public class RatingController : ControllerBase
         return Ok(new RatingSummaryDto(average, count, myScore, distribution));
     }
 
+    /// <summary>
+    /// Submits or updates a rating for a game by the authenticated user (upsert operation).
+    /// </summary>
+    /// <param name="gameId">The IGDB ID of the video game being rated.</param>
+    /// <param name="request">Contains the numeric score (1 to 100).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>HTTP 200 OK on success, HTTP 400 Bad Request if score is out of range, or HTTP 401 Unauthorized.</returns>
     [HttpPut("{gameId:long}")]
     public async Task<IActionResult> SetRating(long gameId, [FromBody] SetRatingRequest request, CancellationToken cancellationToken)
     {
@@ -77,8 +102,7 @@ public class RatingController : ControllerBase
             return BadRequest($"Score must be between {MinScore} and {MaxScore}.");
         }
 
-        // Two attempts: if a concurrent request inserts the same (user, game) row
-        // between our lookup and our insert, the second pass finds it and updates.
+        // Retry loop to handle concurrent upsert collisions smoothly
         for (var attempt = 0; attempt < 2; attempt++)
         {
             var existing = await _context.Ratings.FindAsync([userId, gameId], cancellationToken);
@@ -100,6 +124,7 @@ public class RatingController : ControllerBase
             }
             catch (DbUpdateException) when (attempt == 0)
             {
+                // Clear the EF Core change tracker cache and retry once if another thread inserted first
                 _context.ChangeTracker.Clear();
             }
         }
@@ -107,6 +132,12 @@ public class RatingController : ControllerBase
         return Ok();
     }
 
+    /// <summary>
+    /// Clears and deletes the current user's rating for a specific game.
+    /// </summary>
+    /// <param name="gameId">The IGDB ID of the video game.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>HTTP 200 OK.</returns>
     [HttpDelete("{gameId:long}")]
     public async Task<IActionResult> ClearRating(long gameId, CancellationToken cancellationToken)
     {
