@@ -4,6 +4,7 @@
 @using VideoGameLibrary.Web.Services
 
 @inject VideoGameApiClient videoGameApi
+@inject BrowseState browseState
 
 <h1 class="text-2xl font-bold text-gray-900 dark:text-gray-100 mb-4">@DisplayTitle</h1>
 
@@ -21,13 +22,13 @@
     </select>
 
     <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @onchange="OnSortDirectionChanged">
+            value="@(queryParams.SortDescending ? "true" : "false")" @onchange="OnSortDirectionChanged">
         <option value="true">Descending</option>
         <option value="false">Ascending</option>
     </select>
 
     <select class="rounded-md border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            @onchange="OnPageSizeChanged">
+            value="@queryParams.PageSize" @onchange="OnPageSizeChanged">
         <option value="10">10 per page</option>
         <option value="20">20 per page</option>
         <option value="50">50 per page</option>
@@ -289,7 +290,10 @@ else
     public long? PlatformId { get; set; }
 
     private PagedResult<VideoGameDto>? pagedResult;
-    private GameQueryParameters queryParams = new() { PageSize = 10, SortBy = "date", SortDescending = true };
+    // The live query is owned by BrowseState, so every change the user makes
+    // (filters, sort, search, page) is automatically remembered for when they
+    // come back from a details page.
+    private GameQueryParameters queryParams => browseState.Query;
     private bool isLoading = true;
 
     private List<LookupItemDto> allGenres = [];
@@ -368,8 +372,7 @@ else
     {
         previousGenreId = GenreId;
         previousPlatformId = PlatformId;
-        queryParams.GenreIds = GenreId.HasValue ? [GenreId.Value] : [];
-        queryParams.PlatformIds = PlatformId.HasValue ? [PlatformId.Value] : [];
+        ApplyDeepLink();
 
         if (AuthState is not null)
         {
@@ -402,11 +405,33 @@ else
         {
             previousGenreId = GenreId;
             previousPlatformId = PlatformId;
-            queryParams.GenreIds = GenreId.HasValue ? [GenreId.Value] : [];
-            queryParams.PlatformIds = PlatformId.HasValue ? [PlatformId.Value] : [];
-            queryParams.PageNumber = 1;
-            await LoadDataAsync();
+
+            if (ApplyDeepLink())
+            {
+                await LoadDataAsync();
+            }
         }
+    }
+
+    // Arriving via a genre/platform badge (?genreId= / ?platformId=) starts a
+    // fresh browse pinned to it - unless the stored state was already built from
+    // that exact link (e.g. browser Back), in which case it's kept as-is. A plain
+    // visit with no link always restores whatever was stored.
+    // Returns true when it changed the query (so the caller knows to reload).
+    private bool ApplyDeepLink()
+    {
+        if (!GenreId.HasValue && !PlatformId.HasValue)
+            return false;
+
+        var link = $"{GenreId}:{PlatformId}";
+        if (link == browseState.AppliedLink)
+            return false;
+
+        browseState.Reset();
+        browseState.AppliedLink = link;
+        queryParams.GenreIds = GenreId.HasValue ? [GenreId.Value] : [];
+        queryParams.PlatformIds = PlatformId.HasValue ? [PlatformId.Value] : [];
+        return true;
     }
 
     private async Task LoadDataAsync()
@@ -511,6 +536,11 @@ else
 
     private async Task ApplyFilters()
     {
+        // If the user edits the genre/platform selection themselves, forget which
+        // badge link the state came from, so a later badge click starts fresh.
+        if (!pendingGenreIds.SetEquals(queryParams.GenreIds) || !pendingPlatformIds.SetEquals(queryParams.PlatformIds))
+            browseState.AppliedLink = null;
+
         queryParams.GenreIds = [.. pendingGenreIds];
         queryParams.PlatformIds = [.. pendingPlatformIds];
         queryParams.RatingCount = pendingRatingCount;
@@ -524,6 +554,7 @@ else
 
     private async Task ClearAllFilters()
     {
+        browseState.AppliedLink = null;
         queryParams.GenreIds = [];
         queryParams.PlatformIds = [];
         queryParams.RatingCount = 50;
@@ -545,6 +576,7 @@ else
 
     private async Task ClearGenres()
     {
+        browseState.AppliedLink = null;
         queryParams.GenreIds = [];
         queryParams.PageNumber = 1;
         await LoadDataAsync();
@@ -552,6 +584,7 @@ else
 
     private async Task ClearPlatforms()
     {
+        browseState.AppliedLink = null;
         queryParams.PlatformIds = [];
         queryParams.PageNumber = 1;
         await LoadDataAsync();

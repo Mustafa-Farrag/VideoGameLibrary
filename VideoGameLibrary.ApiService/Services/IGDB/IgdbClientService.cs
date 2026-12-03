@@ -160,27 +160,19 @@ public class IgdbClientService
         var sb = new StringBuilder();
         sb.Append($"fields {GameFields}; ");
 
-        var isSearching = !string.IsNullOrWhiteSpace(query.SearchTerm);
-
-        if (isSearching)
-        {
-            sb.Append($"search \"{EscapeApicalypse(query.SearchTerm!)}\"; ");
-        }
-
         sb.Append(BuildWhereClause(query));
 
-        // When doing full-text search, IGDB enforces its own relevance sorting; explicit sort is only used when not searching
-        if (!isSearching)
+        // Sort always applies, searching or not. The search term is a plain 'where'
+        // filter (see BuildWhereClause), never IGDB's 'search' keyword, because that
+        // keyword rejects any explicit sort with a 406.
+        var sortField = query.SortBy?.ToLowerInvariant() switch
         {
-            var sortField = query.SortBy?.ToLowerInvariant() switch
-            {
-                "score" => "rating",
-                "date" => "first_release_date",
-                "name" => "name",
-                _ => "first_release_date"
-            };
-            sb.Append($"sort {sortField} {(query.SortDescending ? "desc" : "asc")}; ");
-        }
+            "score" => "rating",
+            "date" => "first_release_date",
+            "name" => "name",
+            _ => "first_release_date"
+        };
+        sb.Append($"sort {sortField} {(query.SortDescending ? "desc" : "asc")}; ");
 
         // Calculate pagination offset: (Page 1 -> offset 0, Page 2 -> offset 10, etc.)
         var offset = (query.PageNumber - 1) * query.PageSize;
@@ -197,11 +189,6 @@ public class IgdbClientService
         var sb = new StringBuilder();
         sb.Append($"fields {GameFields}; ");
 
-        if (!string.IsNullOrWhiteSpace(query.SearchTerm))
-        {
-            sb.Append($"search \"{EscapeApicalypse(query.SearchTerm)}\"; ");
-        }
-
         sb.Append(BuildWhereClause(query));
 
         return sb.ToString();
@@ -217,6 +204,18 @@ public class IgdbClientService
             // Only include games with either at least X reviews or unrated games
             $"((rating_count >= {query.RatingCount} & rating != null) | (rating = null))"
         };
+
+        // Name search: every word must appear somewhere in the title (any order,
+        // case-insensitive), e.g. "zelda breath" matches "The Legend of Zelda:
+        // Breath of the Wild". Applied as a filter rather than IGDB's 'search'
+        // keyword so sorting keeps working while searching.
+        if (!string.IsNullOrWhiteSpace(query.SearchTerm))
+        {
+            foreach (var word in SearchWords(query.SearchTerm))
+            {
+                clauses.Add($"name ~ *\"{EscapeApicalypse(word)}\"*");
+            }
+        }
 
         if (!query.IncludeUnreleased)
         {
@@ -250,9 +249,15 @@ public class IgdbClientService
     }
 
     /// <summary>
-    /// Escapes double quotes in user input to prevent query syntax injection into IGDB Apicalypse statements.
+    /// Escapes backslashes and double quotes in user input to prevent query syntax injection into IGDB Apicalypse statements.
     /// </summary>
-    private static string EscapeApicalypse(string value) => value.Replace("\"", "\\\"");
+    private static string EscapeApicalypse(string value) => value.Replace("\\", "\\\\").Replace("\"", "\\\"");
+
+    /// <summary>
+    /// Splits a search term into words (capped) so each can be matched independently, in any order.
+    /// </summary>
+    private static IEnumerable<string> SearchWords(string term) =>
+        term.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(6);
 
     /// <summary>
     /// Sends an HTTP POST containing an Apicalypse query body to the IGDB games endpoint.

@@ -38,7 +38,7 @@ builder.Services.AddHttpClient<VideoGameApiClient>(client =>
 // --- Identity Setup ---
 // Configure Entity Framework Core with the shared SQL Server connection string.
 // Identity tables (AspNetUsers, etc.) live alongside data tables without conflict.
-var connectionString = builder.Configuration["ConnectionString"];
+var connectionString = builder.Configuration.GetConnectionString("VideoGamesLibraryContext");
 builder.Services.AddDbContext<ApplicationDbContext>(options =>
     options.UseSqlServer(connectionString));
 
@@ -48,6 +48,7 @@ builder.Services.AddCascadingAuthenticationState();
 
 // Register helper services for username lookups and Blazor Identity management
 builder.Services.AddScoped<UserNameResolver>();
+builder.Services.AddScoped<BrowseState>();
 builder.Services.AddScoped<IdentityUserAccessor>();
 builder.Services.AddScoped<IdentityRedirectManager>();
 builder.Services.AddScoped<AuthenticationStateProvider, IdentityRevalidatingAuthenticationStateProvider>();

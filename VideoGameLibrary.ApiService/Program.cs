@@ -29,7 +29,7 @@ builder.Services.AddOpenApi();
 builder.Services.AddControllers();
 
 // Configure Entity Framework Core with SQL Server connection string
-var connectionString = builder.Configuration["ConnectionString"];
+var connectionString = builder.Configuration.GetConnectionString("VideoGamesLibraryContext");
 builder.Services.AddDbContextFactory<VideoGamesLibraryContext>(
     options => options.UseSqlServer(connectionString)
 );
