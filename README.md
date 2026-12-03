@@ -161,21 +161,71 @@ VideoGameLibrary/
 
 ## 🚀 Getting Started
 
-### Prerequisites
+There are two ways to run the project: **Docker** (one command, nothing else to install or configure) or **from source** with the Aspire AppHost.
+
+### Option A: Docker (quickest)
+
+Runs the whole stack (Web, ApiService, SQL Server, and Redis) in containers.
+
+#### Prerequisites
+
+- [Docker Desktop](https://www.docker.com/products/docker-desktop) (or any engine with Compose v2), **running**
+- [.NET 11 SDK](https://dotnet.microsoft.com/download) (used to build the container images)
+- Free IGDB / Twitch API credentials: create an app in the [Twitch developer console](https://dev.twitch.tv/console/apps) (OAuth redirect URL `http://localhost`), then copy the **Client ID** and generate a **Client Secret**. See the [IGDB docs](https://api-docs.igdb.com/#account-creation) for details.
+
+#### Steps
+
+```bash
+git clone https://github.com/Mustafa-Farrag/VideoGameLibrary.git
+cd VideoGameLibrary
+
+./run.sh      # Linux, macOS, or Git Bash
+./run.ps1     # Windows PowerShell
+```
+
+On the first run the script:
+
+1. checks that Docker and the .NET SDK are available
+2. asks for your Twitch **Client ID** and **Client Secret**
+3. generates random database and cache passwords and saves everything to a git-ignored `.env` file
+4. builds the `ApiService` and `Web` container images
+5. starts all containers and waits until the site responds
+
+When it finishes, open **<http://localhost:8080>**. The very first start takes a few minutes, because the API applies migrations and seeds genres and platforms from IGDB.
+
+| Command | What it does |
+|---|---|
+| `./run.sh` | Build and start everything (also the way to apply code changes) |
+| `./run.sh logs` | Follow the container logs |
+| `./run.sh down` | Stop the containers (the database is kept) |
+| `./run.sh reset` | Stop the containers and **delete the database volume** |
+
+Use `./run.ps1` with the same arguments on Windows PowerShell.
+
+**Good to know**
+
+- **Port 8080 already in use?** Pick another one: `WEB_HOST_PORT=9090 ./run.sh` (PowerShell: `$env:WEB_HOST_PORT = 9090; ./run.ps1`).
+- **Skip the prompts** (CI or scripts): `TWITCH_CLIENT_ID=<id> TWITCH_CLIENT_SECRET=<secret> ./run.sh`.
+- **Changed your credentials?** Edit `.env` (or delete it to be prompted again), then rerun the script.
+- `.env` holds your secrets and generated passwords. Never commit it. `.env.example` documents every value if you prefer to set it up by hand.
+
+### Option B: Run from source (development)
+
+#### Prerequisites
 
 - [.NET 11 SDK](https://dotnet.microsoft.com/download)
 - A container runtime such as Docker Desktop or Podman (Aspire runs Redis in a container)
 - A SQL Server instance (LocalDB, Docker, or remote)
 - Free [IGDB / Twitch API credentials](https://api-docs.igdb.com/#account-creation)
 
-### 1. Clone
+#### 1. Clone
 
 ```bash
 git clone https://github.com/Mustafa-Farrag/VideoGameLibrary.git
 cd VideoGameLibrary
 ```
 
-### 2. Configure secrets
+#### 2. Configure secrets
 
 ```bash
 # IGDB / Twitch credentials (ApiService)
@@ -187,7 +237,7 @@ dotnet user-secrets set "ConnectionStrings:VideoGamesLibraryContext" "<sql-serve
 dotnet user-secrets set "ConnectionStrings:VideoGamesLibraryContext" "<sql-server-connection-string>" --project VideoGameLibrary.Web
 ```
 
-### 3. Run
+#### 3. Run
 
 ```bash
 dotnet run --project VideoGameLibrary.AppHost
