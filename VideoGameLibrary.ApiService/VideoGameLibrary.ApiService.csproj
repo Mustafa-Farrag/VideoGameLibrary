@@ -14,7 +14,6 @@
 	<ItemGroup>
 		<ProjectReference Include="..\VideoGameLibrary.ServiceDefaults\VideoGameLibrary.ServiceDefaults.csproj" />
 		<ProjectReference Include="..\VideoGameLibrary.Shared\VideoGameLibrary.Shared.csproj" />
-		<ProjectReference Include="..\VideoGameLibrary.Web\VideoGameLibrary.Web.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
