@@ -2,12 +2,12 @@ var builder = DistributedApplication.CreateBuilder(args);
 
 var cache = builder.AddRedis("cache");
 
-var apiService = builder.AddProject<Projects.VideoGameLibrary_ApiService>("apiservice")
+var apiService = builder.AddDotnetProject("apiservice", "../VideoGameLibrary.ApiService/VideoGameLibrary.ApiService.csproj")
     .WithHttpHealthCheck("/health")
     .WithReference(cache)
-    .WaitFor(cache);
+    .WaitFor(cache);    
 
-builder.AddProject<Projects.VideoGameLibrary_Web>("webfrontend")
+builder.AddDotnetProject("webfrontend", "../VideoGameLibrary.Web/VideoGameLibrary.Web.csproj")
     .WithExternalHttpEndpoints()
     .WithHttpHealthCheck("/health")
     .WithReference(cache)
