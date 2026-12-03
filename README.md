@@ -1,80 +1,223 @@
-# VideoGameLibrary
+<div align="center">
 
-A full-stack video game catalog, search, rating, and discussion web application built with **.NET 10**, **ASP.NET Core**, **Blazor Server**, **.NET Aspire**, and **Entity Framework Core**, powered by data from the **Internet Game Database (IGDB)**.
+# 🎮 VideoGameLibrary
 
-This project is organized into clear architectural layers, making it easy to understand even if you are new to C# and ASP.NET.
+**Browse, rate, and discuss video games — powered by live data from IGDB.**
+
+[![.NET 11](https://img.shields.io/badge/.NET-11-512BD4?logo=dotnet&logoColor=white)](https://dotnet.microsoft.com/)
+[![Aspire](https://img.shields.io/badge/.NET-Aspire-6C3FC5)](https://learn.microsoft.com/dotnet/aspire/)
+[![Blazor](https://img.shields.io/badge/Blazor-Server-512BD4?logo=blazor&logoColor=white)](https://dotnet.microsoft.com/apps/aspnet/web-apps/blazor)
+[![EF Core](https://img.shields.io/badge/EF%20Core-SQL%20Server-CC2927?logo=microsoftsqlserver&logoColor=white)](https://learn.microsoft.com/ef/core/)
+[![Redis](https://img.shields.io/badge/Redis-Output%20Cache-DC382D?logo=redis&logoColor=white)](https://redis.io/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind-CSS-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
+
+</div>
 
 ---
 
-## 🏛 Solution Architecture
+## 📸 Screenshots
+
+<p align="center">
+  <img src="Screenshots/01-catalog-dark.png" alt="Game catalog in dark mode, sorted by rating" width="100%">
+  <br><sub><b>Catalog</b>: live IGDB search with sorting and paging (dark mode)</sub>
+</p>
+
+<table>
+  <tr>
+    <td width="50%">
+      <img src="Screenshots/04-filters-panel.png" alt="Filters slide-over panel">
+      <br><sub><b>Filters</b>: genres, platforms, minimum rating count, and release years</sub>
+    </td>
+    <td width="50%">
+      <img src="Screenshots/05-active-filters.png" alt="Catalog with active filter chips">
+      <br><sub><b>Active filters</b>: removable chips and a descriptive page title</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="Screenshots/06-game-details.png" alt="Game details page for Elden Ring">
+      <br><sub><b>Game details</b>: credits, genres, platforms, and synopsis</sub>
+    </td>
+    <td width="50%">
+      <img src="Screenshots/07-ratings-and-comments.png" alt="Community score, rating slider, and comment thread">
+      <br><sub><b>Ratings and comments</b>: community score, histogram, 1-100 slider, and threads</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%">
+      <img src="Screenshots/02-favorites-light.png" alt="Favorites page in light mode">
+      <br><sub><b>Favorites</b>: your bookmarked games (light mode)</sub>
+    </td>
+    <td width="50%">
+      <img src="Screenshots/03-catalog-sorting.png" alt="Catalog sorted by release date ascending">
+      <br><sub><b>Sorting</b>: by rating, release date, or name, ascending or descending</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## ✨ Features
+
+| | |
+|---|---|
+| 🔎 **Live catalog search** | Every game is fetched live from IGDB. Search by title (every word must match, any order), sort by score, release date, or name, and paginate. |
+| 🎛 **Powerful filters** | Multi-select genres and platforms, release-year range, and a minimum rating-count threshold. Genre and platform badges on a game page deep-link into the filtered catalog. |
+| ⭐ **Community ratings** | Rate any game from **1 to 100** (the same scale as IGDB). One rating per user per game, with a community average and a score histogram on the game page. |
+| 💬 **Comments** | Paginated comment threads with inline edit and delete, a 1,000-character limit, and the author's score shown next to their comment. |
+| ❤️ **Favorites** | Bookmark games and view them on a personal favorites page. |
+| 🔐 **Accounts** | ASP.NET Core Identity with cookie auth: register, log in, change password, and delete your account (which also wipes your favorites, ratings, and comments). |
+| 🌗 **Modern UI** | Tailwind-styled interface with a dark mode toggle and a collapsible sidebar. |
+| ⚡ **Fast** | Redis output caching, plus a database-backed cache for cover art served through a local `/covers/{imageId}` proxy. |
+
+---
+
+## 🏗 Architecture
+
+```mermaid
+flowchart LR
+    Browser([Browser]) --> Web["Web<br/>Blazor Server + Identity"]
+    Web -- "HTTP (Aspire service discovery)" --> Api["ApiService<br/>REST + EF Core"]
+    Api --> SQL[(SQL Server)]
+    Api --> Redis[(Redis<br/>output cache)]
+    Api -- "Twitch OAuth + Apicalypse" --> IGDB{{IGDB API}}
+    Web --> SQL
+    Host["AppHost<br/>Aspire orchestration"] -. starts .-> Web
+    Host -. starts .-> Api
+    Host -. starts .-> Redis
+```
+
+**Data approach:** games are **never stored locally**. They are always fetched live from IGDB. The database only holds:
+
+- lookup caches: `Genre`, `Platform`, `Publisher`, `Developer` (keyed by IGDB ID) and `CoverImage` bytes
+- user data: favorites, ratings, comments, and Identity accounts
+
+---
+
+## 📁 Solution Layout
 
 ```
 VideoGameLibrary/
-├── VideoGameLibrary.Shared/          # Shared DTOs and contracts used by both API and Web
-├── VideoGameLibrary.ApiService/      # Backend REST API service & database access
-├── VideoGameLibrary.Web/             # Interactive Blazor Server web user interface
-├── VideoGameLibrary.ServiceDefaults/ # Cross-cutting Aspire telemetry and health checks
-└── VideoGameLibrary.AppHost/         # .NET Aspire orchestration host (starts DB, Redis, API, Web)
+├── VideoGameLibrary.AppHost/           # Aspire orchestration (Redis, ApiService, Web)
+├── VideoGameLibrary.ServiceDefaults/   # Shared telemetry, health checks, service discovery
+├── VideoGameLibrary.Shared/            # DTOs and contracts shared by API and Web
+├── VideoGameLibrary.ApiService/        # REST API, EF Core, IGDB integration
+└── VideoGameLibrary.Web/               # Blazor Server UI and Identity
 ```
 
+<details>
+<summary><b>📦 VideoGameLibrary.Shared</b>: DTOs and contracts</summary>
+
+| File | Purpose |
+|---|---|
+| `VideoGameDto.cs` | Game details: title, summary, release date, developer, publisher, rating, genres, platforms |
+| `GameQueryParameters.cs` | Search text, sorting, year range, genre/platform IDs, rating-count minimum, pagination |
+| `PagedResult.cs` | Generic page of items plus the total count |
+| `CommentDtos.cs` | Comment read and create/update payloads |
+| `RatingDtos.cs` | Rating summary, histogram buckets, and score submission |
+| `LookupItemDto.cs` | ID/name pair for filter dropdowns |
+
+</details>
+
+<details>
+<summary><b>🧩 VideoGameLibrary.ApiService</b>: backend</summary>
+
+**Controllers**
+
+| Controller | Responsibility |
+|---|---|
+| `VideoGameController` | Search and filter games, game details, batch fetch, cached cover art |
+| `RatingController` | Rating summary and histogram, submit 1-100 scores, remove a rating |
+| `CommentController` | Paginated threads, post, and author-only edit/delete |
+| `FavoriteController` | Add, remove, and list favorites |
+| `LookupController` | Cached genre and platform lists |
+| `AccountDataController` | Deletes all of a user's data on account deletion |
+
+**Services and data**
+
+- `IgdbClientService`: Twitch OAuth2 client-credentials flow (token cached and refreshed behind a semaphore), Apicalypse query builder, cover download from the IGDB CDN.
+- `VideoGamesLibraryContext`: EF Core `DbContext`.
+- `GameDataSyncService`: background service that applies migrations and seeds genres and platforms from IGDB on startup.
+
+</details>
+
+<details>
+<summary><b>🖥 VideoGameLibrary.Web</b>: frontend</summary>
+
+| File | Purpose |
+|---|---|
+| `Program.cs` | Interactive Server rendering, Identity, and the `/covers/{imageId}` image proxy |
+| `VideoGameApiClient.cs` | Typed HTTP client for the API, using Aspire service discovery |
+| `UserNameResolver.cs` | Resolves user IDs to display names for comment threads |
+| `Data/ApplicationDbContext.cs` | Identity store |
+| `Pages/VideoGamePages/GameBrowser.razor` | Catalog grid, search, filters slide-over, sorting, pagination |
+| `Pages/VideoGamePages/GameDetails.razor` | Game info, IGDB and community scores, rating slider, comments |
+| `Pages/Favorites.razor` | The signed-in user's favorites |
+| `Components/Account/**` | Register, login, and account management pages |
+
+</details>
+
 ---
 
-## 📦 Projects Breakdown
+## 🚀 Getting Started
 
-### 1. `VideoGameLibrary.Shared` (Data Models & Contracts)
-Contains lightweight models (DTOs - Data Transfer Objects) shared between the backend API and frontend Web interface.
-* [VideoGameDto.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Shared/VideoGameDto.cs): Represents a game's details (title, synopsis, release date, developer, publisher, score, genres, platforms).
-* [GameQueryParameters.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Shared/GameQueryParameters.cs): Encapsulates URL search and filter parameters (query text, sorting order, release year filters, genre/platform IDs, pagination).
-* [PagedResult.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Shared/PagedResult.cs): Generic container returning a slice of items alongside the total item count for UI pagination.
-* [CommentDtos.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Shared/CommentDtos.cs): Models for user comments and comment creation/update payloads.
-* [RatingDtos.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Shared/RatingDtos.cs): Models for community rating averages, score histograms (distribution buckets), and score submission payloads.
-* [LookupItemDto.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Shared/LookupItemDto.cs): Generic ID/Name pair used for filter dropdown items (genres and platforms).
+### Prerequisites
 
----
+- [.NET 11 SDK](https://dotnet.microsoft.com/download)
+- A container runtime such as Docker Desktop or Podman (Aspire runs Redis in a container)
+- A SQL Server instance (LocalDB, Docker, or remote)
+- Free [IGDB / Twitch API credentials](https://api-docs.igdb.com/#account-creation)
 
-### 2. `VideoGameLibrary.ApiService` (Backend REST API)
-Handles data persistence, external communication with IGDB, and business logic.
-* [Program.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Program.cs): Startup file configuring SQL Server, Redis output cache, OpenTelemetry tracing, and OpenAPI documentation.
-* **Controllers** (HTTP Endpoints):
-  * [VideoGameController.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Controllers/VideoGameController.cs): Search/filter games, view individual game details, batch fetch games, and serve cached cover art.
-  * [RatingController.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Controllers/RatingController.cs): Fetch game rating summaries/histograms, submit 1-100 scores, and remove ratings.
-  * [CommentController.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Controllers/CommentController.cs): Paginated comment threads, posting new comments, and author-authorized editing/deleting.
-  * [FavoriteController.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Controllers/FavoriteController.cs): Manage user bookmarks (favorites list).
-  * [LookupController.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Controllers/LookupController.cs): Cached genre and platform lists for UI filter dropdowns.
-  * [AccountDataController.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Controllers/AccountDataController.cs): Deletes all user data (favorites, ratings, comments) upon account deletion.
-* **Services**:
-  * [IgdbClientService.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Services/IGDB/IgdbClientService.cs): Communicates with the external IGDB REST API using Twitch OAuth2 and Apicalypse syntax.
-* **Data & Models**:
-  * [VideoGamesLibraryContext.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Data/VideoGamesLibraryContext.cs): Entity Framework Core DbContext mapping database tables and indexes.
-  * [GameDataSyncService.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Data/GameDataSyncService.cs): Background worker that runs migrations and seeds initial lookups on startup.
-  * [Models](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models): Database entities for [Comment](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Comment.cs), [Favorite](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Favorite.cs), [Rating](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Rating.cs), [CoverImage](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/CoverImage.cs), [Genre](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Genre.cs), [Platform](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Platform.cs), [Publisher](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Publisher.cs), and [Developer](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.ApiService/Models/Developer.cs).
+### 1. Clone
 
----
+```bash
+git clone https://github.com/Mustafa-Farrag/VideoGameLibrary.git
+cd VideoGameLibrary
+```
 
-### 3. `VideoGameLibrary.Web` (Frontend Blazor Application)
-The web user interface rendered with Blazor Server and styled with Tailwind CSS.
-* [Program.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/Program.cs): Sets up Blazor Interactive Server mode, ASP.NET Core Identity authentication, and image reverse proxy routing (`/covers/{imageId}`).
-* [VideoGameApiClient.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/VideoGameApiClient.cs): Strongly-typed C# client that calls the backend `ApiService` over HTTP using .NET Aspire service discovery.
-* [UserNameResolver.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/UserNameResolver.cs): Resolves user IDs into usernames for display in comment feeds with thread-safe scoped DbContext instances.
-* **Data**:
-  * [ApplicationDbContext.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/Data/ApplicationDbContext.cs): Manages user credentials, logins, and passwords using ASP.NET Core Identity.
-  * [ApplicationUser.cs](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/Data/ApplicationUser.cs): Extended user identity entity.
-* **Pages & Components**:
-  * [GameBrowser.razor](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/Components/Pages/VideoGamePages/GameBrowser.razor): Catalog grid with live search, filters sidebar (genres, platforms, years), sorting, pagination, and quick favorite toggling.
-  * [GameDetails.razor](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/Components/Pages/VideoGamePages/GameDetails.razor): Game synopsis, release info, interactive star rating widget, score breakdown histogram, and live comment/review thread with editing and deleting.
-  * [Favorites.razor](file:///g:/Dev/Tutorial/C%23/VideoGameLibrary/VideoGameLibrary.Web/Components/Pages/Favorites.razor): Authenticated user's bookmarked games grid.
+### 2. Configure secrets
+
+```bash
+# IGDB / Twitch credentials (ApiService)
+dotnet user-secrets set "IGDB:ClientId"     "<twitch-client-id>"     --project VideoGameLibrary.ApiService
+dotnet user-secrets set "IGDB:ClientSecret" "<twitch-client-secret>" --project VideoGameLibrary.ApiService
+
+# SQL Server connection string (same value for both projects)
+dotnet user-secrets set "ConnectionStrings:VideoGamesLibraryContext" "<sql-server-connection-string>" --project VideoGameLibrary.ApiService
+dotnet user-secrets set "ConnectionStrings:VideoGamesLibraryContext" "<sql-server-connection-string>" --project VideoGameLibrary.Web
+```
+
+### 3. Run
+
+```bash
+dotnet run --project VideoGameLibrary.AppHost
+```
+
+The Aspire dashboard opens with every resource and its endpoint. On first start the API applies migrations and seeds genres and platforms from IGDB, so give it a few seconds before browsing.
 
 ---
 
-## 💡 Concepts for Newcomers to C# & ASP.NET Core
+## 🧰 Tech Stack
 
-1. **What is a DTO (Data Transfer Object)?**
-   * A class designed purely to carry data over the network between server and client without revealing internal database tables.
-2. **What is Entity Framework Core (EF Core) & DbContext?**
-   * An Object-Relational Mapper (ORM) that lets developers query and save database records using C# code (`db.Games.Where(...)`) instead of writing raw SQL statements manually.
-3. **What is Dependency Injection (DI)?**
-   * ASP.NET Core automatically provides required objects (like database contexts or HTTP clients) to constructors instead of classes creating them with `new`.
-4. **What is Blazor Server?**
-   * A web framework where C# runs on the server, and UI updates are streamed to the browser in real time over a persistent WebSocket connection.
-5. **What is .NET Aspire?**
-   * An orchestration framework that connects and runs microservices (Web frontends, APIs, Redis caches, SQL Server databases) together seamlessly during development and deployment.
+| Layer | Technology |
+|---|---|
+| Runtime | .NET 11, ASP.NET Core |
+| UI | Blazor Server (interactive + streaming rendering), Tailwind CSS (CDN) |
+| API | ASP.NET Core controllers, OpenAPI |
+| Data | EF Core, SQL Server |
+| Caching | Redis output cache |
+| Auth | ASP.NET Core Identity (cookie) |
+| Orchestration | .NET Aspire (service discovery, health checks, OpenTelemetry) |
+| External data | IGDB API via Twitch OAuth2 |
+
+---
+
+## 📄 License
+
+See [LICENSE.txt](LICENSE.txt).
+
+<div align="center">
+
+Game data provided by <a href="https://www.igdb.com/">IGDB</a>.
+
+</div>
