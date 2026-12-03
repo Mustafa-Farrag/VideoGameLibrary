@@ -1,4 +1,4 @@
-using Microsoft.AspNetCore.Components.Authorization;
+    using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using VideoGameLibrary.Web.Components;
@@ -73,6 +73,8 @@ builder.Services.AddSingleton<IEmailSender<ApplicationUser>, IdentityNoOpEmailSe
 
 var app = builder.Build();
 
+await MigrateIdentityDatabaseAsync(app);
+
 // Configure error handling and HTTP Strict Transport Security (HSTS) in production
 if (!app.Environment.IsDevelopment())
 {
@@ -124,3 +126,23 @@ app.MapGet("/covers/{imageId}", async (string imageId, VideoGameApiClient client
 
 // Start the web application server
 app.Run();
+
+
+static async Task MigrateIdentityDatabaseAsync(WebApplication app)
+{
+    for (var attempt = 1; ; attempt++)
+    {
+        try
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+            await db.Database.MigrateAsync();
+            return;
+        }
+        catch (Exception ex) when (attempt < 10)
+        {
+            app.Logger.LogWarning(ex, "Identity DB migration attempt {Attempt} failed; retrying in 3s...", attempt);
+            await Task.Delay(TimeSpan.FromSeconds(3));
+        }
+    }
+}
